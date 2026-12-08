@@ -1,0 +1,20 @@
+# URL shortener
+
+Build a simple URL shortening web service.
+
+It should be deployed with docker compose. Use Caddy as a reverse proxy, define its domain name in `.env`.
+
+The backend should be available directly at `https://domain-name/api` (the `/api` part should be stripped by the proxy
+before passing to the backend). Add an option to expose its Swagger or Scalar page at `/api/docs`.
+
+The backend should at least implement the following methods:
+`POST /` (with `{"url": "..."}` in the body) - validates the URL and returns `{"code": "..."}`.
+`GET /{code}` - HTTP 308 Permanent Redirect to the original URL.
+`GET /{code}/stats` - usage count.
+Implement the appropriate HTTP return codes for all errors and validation failures.
+
+Make all components secure for deployment in the internet.
+
+Add GitHub CI checks.
+
+Document deployment of the service and the backend API.

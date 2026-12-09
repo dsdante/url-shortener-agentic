@@ -1,6 +1,5 @@
 # Tasks
 
-- [todo] check-refactor — Unify duplicated local and container quality gate logic. Attempts used: 0.
 - [todo] stack — Confirm maintained, license-compatible web and production server dependency pins and availability. Attempts used: 0.
 - [todo] store — Implement bounded persistent SQLite storage, random codes, and atomic redirect counting. Attempts used: 0.
 - [todo] api — Implement URL validation, creation, redirects, stats, and HTTP errors. Attempts used: 0.

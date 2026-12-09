@@ -1,0 +1,155 @@
+"""Tests for shortener.store backed by real SQLite files."""
+
+from __future__ import annotations
+
+import multiprocessing
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from shortener.store import Store, StoreFull
+
+
+def _increment_worker(path: str, code: str, times: int) -> None:
+    """Child process: bump the hit count of code `times` times."""
+    instance = Store(Path(path))
+    try:
+        for _ in range(times):
+            instance.redirect(code)
+    finally:
+        instance.close()
+
+
+def _create_worker(
+    path: str,
+    prefix: str,
+    attempts: int,
+    capacity: int,
+    queue: multiprocessing.Queue[list[tuple[str, str]]],
+) -> None:
+    """Child process: try to create `attempts` URLs; report each (code, url)
+    pair that succeeded and stop at the first StoreFull."""
+    created: list[tuple[str, str]] = []
+    instance = Store(Path(path), capacity=capacity)
+    try:
+        for index in range(attempts):
+            url = f"https://{prefix}.example.com/{index}"
+            try:
+                created.append((instance.create(url), url))
+            except StoreFull:
+                break
+    finally:
+        instance.close()
+    queue.put(created)
+
+
+class StoreTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "urls.db"
+
+    def _open(self, *, capacity: int = 10_000) -> Store:
+        instance = Store(self.path, capacity=capacity)
+        self.addCleanup(instance.close)
+        return instance
+
+    def _run_processes(self, processes: list[multiprocessing.Process]) -> None:
+        for process in processes:
+            process.start()
+        for process in processes:
+            process.join(timeout=60)
+            self.assertEqual(process.exitcode, 0)
+
+    def test_round_trip(self) -> None:
+        store = self._open()
+        url = "https://example.com/some/path?a=1#frag"
+        code = store.create(url)
+        self.assertEqual(len(code), 12)
+        self.assertEqual(store.redirect(code), url)
+        self.assertEqual(store.stats(code), 1)
+        store.redirect(code)
+        self.assertEqual(store.stats(code), 2)
+
+    def test_misses_return_none(self) -> None:
+        store = self._open()
+        self.assertIsNone(store.redirect("nope12345678"))
+        self.assertIsNone(store.stats("nope12345678"))
+
+    def test_persistence_survives_reinstantiation(self) -> None:
+        first = Store(self.path)
+        url = "https://example.com/"
+        code = first.create(url)
+        first.redirect(code)
+        first.close()
+
+        second = self._open()
+        self.assertEqual(second.redirect(code), url)
+        self.assertEqual(second.stats(code), 2)
+
+    def test_collision_retries_and_never_overwrites(self) -> None:
+        store = self._open()
+        first_url = "https://first.example.com/"
+        second_url = "https://second.example.com/"
+        codes = ["a" * 12, "a" * 12, "b" * 12]
+        with mock.patch("secrets.token_urlsafe", side_effect=codes) as token_urlsafe:
+            self.assertEqual(store.create(first_url), "a" * 12)
+            # Second attempt hits the taken code, retries, and gets "b" * 12.
+            self.assertEqual(store.create(second_url), "b" * 12)
+        self.assertEqual(token_urlsafe.call_count, 3)
+        self.assertEqual(store.redirect("a" * 12), first_url)
+        self.assertEqual(store.redirect("b" * 12), second_url)
+
+    def test_capacity_is_enforced(self) -> None:
+        store = self._open(capacity=2)
+        store.create("https://one.example.com/")
+        store.create("https://two.example.com/")
+        with self.assertRaises(StoreFull):
+            store.create("https://three.example.com/")
+        # The store still works after StoreFull; unknown codes stay misses.
+        self.assertIsNone(store.redirect("missing12345"))
+        self.assertIsNone(store.stats("missing12345"))
+
+    def test_concurrent_increments_are_not_lost(self) -> None:
+        seed = self._open()
+        code = seed.create("https://example.com/")
+        seed.close()
+
+        workers = 4
+        per_worker = 25
+        processes = [
+            multiprocessing.Process(
+                target=_increment_worker, args=(str(self.path), code, per_worker)
+            )
+            for _ in range(workers)
+        ]
+        self._run_processes(processes)
+
+        reader = self._open()
+        self.assertEqual(reader.stats(code), workers * per_worker)
+
+    def test_concurrent_creates_respect_capacity(self) -> None:
+        capacity = 5
+        workers = 4
+        attempts = 10
+        queue: multiprocessing.Queue[list[tuple[str, str]]] = multiprocessing.Queue()
+        processes = [
+            multiprocessing.Process(
+                target=_create_worker,
+                args=(str(self.path), f"w{index}", attempts, capacity, queue),
+            )
+            for index in range(workers)
+        ]
+        self._run_processes(processes)
+
+        created: list[tuple[str, str]] = []
+        for _ in range(workers):
+            created.extend(queue.get(timeout=5))
+        self.assertEqual(len(created), capacity)
+
+        # Every successful create is retrievable and starts at zero hits.
+        reader = self._open()
+        for code, url in created:
+            self.assertEqual(reader.redirect(code), url)
+            self.assertEqual(reader.stats(code), 1)

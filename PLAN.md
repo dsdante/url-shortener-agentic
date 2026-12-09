@@ -1,7 +1,7 @@
 # Tasks
 
-- [todo] store — Implement bounded persistent SQLite storage, random codes, and atomic redirect counting. Attempts used: 0.
 - [todo] api — Implement URL validation, creation, redirects, stats, and HTTP errors. Attempts used: 0.
+- [todo] access — Add an optional creation token and require it by default in the production deployment unless anonymous creation is deliberately enabled. Attempts used: 0.
 - [todo] spec — Add an opt-in API documentation page and OpenAPI description. Attempts used: 0.
 - [todo] deploy — Wire Docker Compose and Caddy, with public deployment hardening and proxy tests. Attempts used: 0.
 - [todo] ci — Run the quality and deployment checks in GitHub Actions. Attempts used: 0.

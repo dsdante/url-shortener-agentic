@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Quality gate: Ruff format + lint, mypy, and unittest discovery.
+# Prints only failures plus a one-line summary; exits non-zero on any failure.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+DOCKER_IMAGE="python:3.12-slim"
+DOCKER_TIMEOUT=900
+failures=0
+total=0
+
+# Run one check, showing its output only when it fails.
+# Usage: run_check <name> <command...>
+run_check() {
+  local name="$1"
+  shift
+  total=$((total + 1))
+  local out rc
+  out="$(timeout 300 "$@" 2>&1)"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    failures=$((failures + 1))
+    printf '== %s FAILED (exit %d) ==\n%s\n\n' "$name" "$rc" "$out"
+  fi
+}
+
+have_local() {
+  command -v python3 >/dev/null 2>&1 \
+    && timeout 5 python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' \
+    && command -v ruff >/dev/null 2>&1 \
+    && command -v mypy >/dev/null 2>&1
+}
+
+if have_local; then
+  run_check "ruff format" ruff format --check .
+  run_check "ruff lint" ruff check .
+  run_check "mypy" mypy .
+  if [ -d tests ]; then
+    run_check "unittest" python3 -m unittest discover -v
+  fi
+else
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "No local python3/ruff/mypy and no docker: cannot run checks." >&2
+    echo "FAIL: quality gate could not run"
+    exit 1
+  fi
+  # Run all checks inside the pinned image; caches go to the container's
+  # /tmp so the repo stays clean and the mount can be read-only.
+  timeout "$DOCKER_TIMEOUT" docker run --rm \
+    -e RUFF_CACHE_DIR=/tmp/.ruff_cache \
+    -e MYPY_CACHE_DIR=/tmp/.mypy_cache \
+    -v "$PWD:/src:ro" -w /src "$DOCKER_IMAGE" \
+    bash -ec '
+      pip install --quiet --disable-pip-version-check --root-user-action=ignore -r requirements-dev.txt
+      failures=0; total=0
+      run_check() {
+        name="$1"; shift; total=$((total+1))
+        if ! out="$("$@" 2>&1)"; then
+          failures=$((failures+1))
+          printf "== %s FAILED ==\n%s\n\n" "$name" "$out"
+        fi
+      }
+      run_check "ruff format" ruff format --check .
+      run_check "ruff lint" ruff check .
+      run_check "mypy" mypy .
+      if [ -d tests ]; then
+        run_check "unittest" python -m unittest discover -v
+      fi
+      if [ "$failures" -gt 0 ]; then
+        printf "FAIL: %d of %d checks failed\n" "$failures" "$total"
+        exit 1
+      fi
+      printf "PASS: %d of %d checks passed\n" "$total" "$total"
+    '
+  rc=$?
+  if [ "$rc" -eq 124 ]; then
+    echo "FAIL: quality gate timed out after ${DOCKER_TIMEOUT}s"
+    exit 1
+  fi
+  exit "$rc"
+fi
+
+if [ "$failures" -gt 0 ]; then
+  echo "FAIL: $failures of $total checks failed"
+  exit 1
+fi
+echo "PASS: $total of $total checks passed"

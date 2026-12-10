@@ -1,6 +1,6 @@
 # Tasks
 
-- UI-1: Modernize the public shortener landing page without expanding the workflow — in progress; attempts used: 0.
+- UI-2: Supplemental browser smoke check of the refreshed page at narrow and wide widths in light and dark mode — blocked; attempts used: 0. No browser is available in the sandbox; the markup, stylesheet, and form behavior checks run without a browser.
 
 # Decisions
 

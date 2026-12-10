@@ -14,6 +14,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const APP_JS = path.join(__dirname, "..", "frontend", "app.js");
+const INDEX_HTML = path.join(__dirname, "..", "frontend", "index.html");
+const STYLE_CSS = path.join(__dirname, "..", "frontend", "style.css");
 const ORIGIN = "https://frontend.test";
 const VALID_CODE = "AbCd1234";
 
@@ -185,4 +187,53 @@ test("unparseable success body is reported as an unexpected response", async () 
   assert.equal(app.elements.result.children.length, 0, "link rendered on unparseable body");
   assert.match(app.elements.status.textContent, /unexpected/i,
     "status does not report an unexpected response");
+});
+
+// Markup/style regression for the refreshed page. These assert the contract
+// the visual redesign must keep (form wiring, a11y hooks, overflow safety,
+// focus visibility, dark palette) without snapshotting exact colors or
+// layout metrics, so styling tweaks do not break them.
+
+function readFrontendAsset(assetPath) {
+  return fs.readFileSync(assetPath, "utf8");
+}
+
+test("index.html keeps the form contract the script and CSP rely on", () => {
+  const html = readFrontendAsset(INDEX_HTML);
+
+  assert.match(html, /<form id="create-form">/, "form lost its id");
+  assert.match(html, /<input id="url" type="url" required/,
+    "url input lost its id, type, or required attribute");
+  assert.doesNotMatch(html, /<input[^>]*\bname=/,
+    "input gained a name attribute, which would serialize on native submit");
+  assert.match(html, /<button type="submit">/, "submit button missing or wrong type");
+  assert.match(html, /<label for="url">/, "visible label for the url input is missing");
+  assert.match(html, /<p id="status" role="status" aria-live="polite"><\/p>/,
+    "live status region lost its id/role/aria-live");
+  assert.match(html, /<p id="result"><\/p>/, "result region lost its id");
+  assert.match(html, /<noscript>[\s\S]*?<\/noscript>/, "noscript fallback missing");
+  assert.match(html, /name="viewport"/, "viewport meta missing (breaks mobile sizing)");
+});
+
+test("style.css covers focus visibility, dark palette, and overflow safety", () => {
+  const css = readFrontendAsset(STYLE_CSS);
+
+  assert.match(css, /#create-form\s*\{[^}]*flex-direction:\s*column/,
+    "the form does not stack by default for narrow screens");
+  assert.match(css, /@media\s*\(min-width:[^)]+\)\s*\{\s*#create-form\s*\{[^}]*flex-direction:\s*row/,
+    "the form does not switch to a row on wider screens");
+  assert.match(css, /@media\s*\(prefers-color-scheme:\s*dark\)/,
+    "no OS dark palette in the stylesheet");
+  const focusRule = css.match(/([^{}]*:focus-visible[^{}]*)\{([^}]*)\}/);
+  assert.ok(focusRule, "no :focus-visible rule in the stylesheet");
+  assert.match(focusRule[1], /a:focus-visible/, "keyboard focus not covered for links");
+  assert.match(focusRule[1], /button:focus-visible/, "keyboard focus not covered for the button");
+  assert.match(focusRule[1], /input:focus-visible/, "keyboard focus not covered for the input");
+  assert.match(focusRule[2], /outline:/, "focus rule does not set an outline");
+  assert.match(css, /#result a\s*\{[^}]*overflow-wrap:\s*anywhere/,
+    "result link lacks overflow-wrap:anywhere (long URLs would overflow)");
+  assert.match(css, /min-width:\s*0/, "flex field lacks min-width: 0 (input could overflow)");
+  assert.match(css, /#status\s*\{[^}]*min-height:/,
+    "status region does not reserve space, so layout would jump");
+  assert.match(css, /box-sizing:\s*border-box/, "box-sizing: border-box missing (width: 100% overflows)");
 });

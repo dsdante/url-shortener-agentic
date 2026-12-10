@@ -1,51 +1,143 @@
+/* Restrained system-type page: tinted canvas, one card surface, one accent.
+   Light and OS dark palettes share the layout; only tokens switch. */
 :root {
   color-scheme: light dark;
+
+  --canvas: #f4f5f7;
+  --surface: #ffffff;
+  --text: #1a1d23;
+  --text-muted: #515a67;
+  --border: #d3d7dd;
+  --input-border: #818a98;
+  --accent: #1d4ed8;
+  --accent-contrast: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #14161a;
+    --surface: #1e2128;
+    --text: #e8eaee;
+    --text-muted: #a6aeb9;
+    --border: #363c47;
+    --input-border: #687382;
+    --accent: #8ab4f8;
+    --accent-contrast: #14161a;
+  }
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.5;
+  background: var(--canvas);
+  color: var(--text);
 }
 
 main {
   max-width: 34rem;
-  margin: 3rem auto;
-  padding: 0 1rem;
+  margin: 0 auto;
+  padding: clamp(2rem, 8vh, 5rem) 1rem 3rem;
 }
 
 h1 {
-  font-size: 1.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 1.6rem;
+  letter-spacing: -0.01em;
+}
+
+.lede {
+  margin: 0 0 1.5rem;
+  color: var(--text-muted);
+}
+
+/* The single form surface: a card that pairs input and button on wider
+   screens and stacks them on narrow ones. */
+#create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+@media (min-width: 560px) {
+  #create-form {
+    flex-direction: row;
+    align-items: flex-end;
+  }
 }
 
 .field {
-  margin-bottom: 1rem;
+  flex: 1 1 auto;
+  min-width: 0; /* lets the input shrink instead of overflowing the card */
 }
 
 label {
   display: block;
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.9rem;
   font-weight: 600;
 }
 
 input {
   display: block;
   width: 100%;
-  box-sizing: border-box;
-  padding: 0.5rem;
+  padding: 0.6rem 0.75rem;
   font: inherit;
+  color: var(--text);
+  background: var(--canvas);
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+}
+
+input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
 }
 
 button {
-  padding: 0.5rem 1.25rem;
+  flex: 0 0 auto;
+  padding: 0.6rem 1.4rem;
   font: inherit;
+  font-weight: 600;
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
   cursor: pointer;
 }
 
+/* Visible keyboard focus everywhere, including links rendered by app.js. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 #status {
+  /* Reserved space keeps the layout stable while messages come and go. */
   min-height: 1.5em;
+  margin: 1rem 0 0;
+  color: var(--text-muted);
+}
+
+#result {
+  margin: 0.25rem 0 0;
 }
 
 #result a {
-  overflow-wrap: anywhere;
+  display: inline-block;
+  max-width: 100%;
+  color: var(--accent);
+  font-weight: 500;
+  overflow-wrap: anywhere; /* long codes/URLs never force horizontal scroll */
+  text-underline-offset: 2px;
 }

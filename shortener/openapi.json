@@ -3,7 +3,7 @@
   "info": {
     "title": "URL shortener API",
     "version": "0.0.0",
-    "description": "Maps long URLs to 12-character short codes, redirects to them, and reports usage counts."
+    "description": "Maps long URLs to short codes, redirects to them, and reports usage counts. Newly created codes are exactly 8 ASCII alphanumeric characters; links created earlier may still use 12 URL-safe characters."
   },
   "servers": [
     {
@@ -46,8 +46,8 @@
                   "properties": {
                     "code": {
                       "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{12}$",
-                      "example": "AbC123_xYz-9"
+                      "pattern": "^[A-Za-z0-9]{8}$",
+                      "example": "AbCd1234"
                     }
                   }
                 }
@@ -143,7 +143,7 @@
         "name": "code",
         "in": "path",
         "required": true,
-        "description": "A short code: either 8 ASCII alphanumeric characters (A-Z, a-z, 0-9) or 12 URL-safe characters. Case-sensitive.",
+        "description": "A short code. Newly created codes are exactly 8 ASCII alphanumeric characters (A-Z, a-z, 0-9); links created earlier may still be 12 URL-safe characters. Case-sensitive.",
         "schema": {
           "type": "string",
           "pattern": "^([A-Za-z0-9]{8}|[A-Za-z0-9_-]{12})$"

@@ -1,7 +1,5 @@
 # Tasks
 
-- `code-creation`: Switch creation and its clients, documentation, and tests to eight ASCII alphanumerics. Status: `todo`. Attempts used: 0.
-
 # Decisions
 
 - Use Python 3.12 (a Docker image is available locally) and standard-library SQLite. Select a maintained WSGI framework and production server after checking security and availability.

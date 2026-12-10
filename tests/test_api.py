@@ -34,7 +34,7 @@ class ApiTestCase(unittest.TestCase):
         response = self._post_url(client, url)
         self.assertEqual(response.status_code, 201)
         code: str = response.get_json()["code"]
-        self.assertRegex(code, r"^[A-Za-z0-9_-]{12}$")
+        self.assertRegex(code, r"^[A-Za-z0-9]{8}$")
         return code
 
     def _seed(self, code: str, url: str = VALID_URL) -> None:
@@ -217,8 +217,9 @@ class ApiTestCase(unittest.TestCase):
 
     def test_unknown_and_malformed_codes_are_404(self) -> None:
         client = self._client()
-        self._create(client)
-        for code in ["AAAAAAAAAAA", "a" * 11, "a" * 13, "has space12", "a/b/cdefghij"]:
+        created = self._create(client)
+        unknown = "BBBBBBBB" if created == "AAAAAAAA" else "AAAAAAAA"
+        for code in [unknown, "AAAAAAAAAAA", "a" * 11, "a" * 13, "has space12", "a/b/cdefghij"]:
             with self.subTest(code=code):
                 self.assertEqual(client.get(f"/{code}").status_code, 404)
                 self.assertEqual(client.head(f"/{code}").status_code, 404)

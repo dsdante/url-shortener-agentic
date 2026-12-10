@@ -86,7 +86,7 @@ class StoreTestCase(unittest.TestCase):
         store = self._open()
         url = "https://example.com/some/path?a=1#frag"
         code = store.create(url)
-        self.assertEqual(len(code), 12)
+        self.assertEqual(len(code), 8)
         self.assertEqual(store.redirect(code), url)
         self.assertEqual(store.stats(code), 1)
         store.redirect(code)
@@ -112,14 +112,27 @@ class StoreTestCase(unittest.TestCase):
         store = self._open()
         first_url = "https://first.example.com/"
         second_url = "https://second.example.com/"
-        codes = ["a" * 12, "a" * 12, "b" * 12]
-        with mock.patch("secrets.token_urlsafe", side_effect=codes) as token_urlsafe:
-            self.assertEqual(store.create(first_url), "a" * 12)
-            # Second attempt hits the taken code, retries, and gets "b" * 12.
-            self.assertEqual(store.create(second_url), "b" * 12)
-        self.assertEqual(token_urlsafe.call_count, 3)
-        self.assertEqual(store.redirect("a" * 12), first_url)
-        self.assertEqual(store.redirect("b" * 12), second_url)
+        codes = ["a" * 8, "a" * 8, "b" * 8]
+        with mock.patch("shortener.store._generate_code", side_effect=codes) as generate:
+            self.assertEqual(store.create(first_url), "a" * 8)
+            # Second attempt hits the taken code, retries, and gets "b" * 8.
+            self.assertEqual(store.create(second_url), "b" * 8)
+        self.assertEqual(generate.call_count, 3)
+        self.assertEqual(store.redirect("a" * 8), first_url)
+        self.assertEqual(store.redirect("b" * 8), second_url)
+
+    def test_code_alphabet_and_length_are_exact(self) -> None:
+        # Deterministic: the generator must pick exactly 8 characters, each
+        # from precisely A-Z, a-z, 0-9, using the standard-library CSPRNG.
+        store = self._open()
+        alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        with mock.patch("secrets.choice", side_effect=list("AbCd1234")) as choice:
+            code = store.create("https://example.com/")
+        self.assertEqual(code, "AbCd1234")
+        self.assertEqual(len(code), 8)
+        self.assertEqual(choice.call_count, 8)
+        for call in choice.call_args_list:
+            self.assertEqual(call.args, (alphabet,), f"choice called with {call.args!r}")
 
     def test_capacity_is_enforced(self) -> None:
         store = self._open(capacity=2)

@@ -2,12 +2,14 @@
 
 import secrets
 import sqlite3
+import string
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-# token_urlsafe(9) yields exactly 12 URL-safe, case-sensitive characters.
-_CODE_BYTES = 9
+# New codes are exactly 8 characters from ASCII letters and digits only.
+_CODE_ALPHABET = string.ascii_letters + string.digits
+_CODE_LENGTH = 8
 _MAX_CODE_ATTEMPTS = 5
 _BUSY_TIMEOUT_SECONDS = 5.0
 
@@ -22,6 +24,11 @@ CREATE TABLE IF NOT EXISTS urls (
 
 class StoreFull(Exception):
     """Raised when create() cannot proceed because the store is at capacity."""
+
+
+def _generate_code() -> str:
+    """Return a fresh 8-character code built from unbiased CSPRNG picks."""
+    return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(_CODE_LENGTH))
 
 
 class Store:
@@ -52,12 +59,12 @@ class Store:
             raise
 
     def create(self, url: str) -> str:
-        """Store url verbatim and return a fresh 12-character code.
+        """Store url verbatim and return a fresh 8-character code.
 
         Raises StoreFull if the store already holds capacity codes.
         """
         for _ in range(_MAX_CODE_ATTEMPTS):
-            code = secrets.token_urlsafe(_CODE_BYTES)
+            code = _generate_code()
             try:
                 with self._transaction() as conn:
                     (count,) = conn.execute("SELECT COUNT(*) FROM urls").fetchone()

@@ -1,7 +1,8 @@
 # URL shortener
 
-Maps long URLs to 12-character short codes, redirects to them, and reports
-usage counts. The reference deployment (`compose.yaml`) is public: any
+Maps long URLs to 8-character short codes, redirects to them, and reports
+usage counts. Links created before the eight-character format still resolve.
+The reference deployment (`compose.yaml`) is public: any
 visitor can create links without signing in or supplying credentials. It runs Caddy on
 the public edge with automatic HTTPS and a Gunicorn backend on an internal
 Docker network; only Caddy publishes ports.
@@ -76,8 +77,9 @@ docker compose start backend
 The service is served at `https://$DOMAIN`. The exact root `/` serves a
 browser creation form: one destination URL field, no credentials, and the
 short link is shown in the page (JavaScript required). The canonical public
-redirect URL is `https://$DOMAIN/{code}` — a single-segment path of exactly
-12 URL-safe characters — which Caddy forwards to the backend unchanged. Caddy
+redirect URL is `https://$DOMAIN/{code}`. Newly created codes have exactly
+8 ASCII alphanumeric characters (A-Z, a-z, 0-9); earlier codes have 12 URL-safe
+characters. Caddy forwards both to the backend unchanged. It
 also forwards `/api` and everything below it to the backend with the prefix
 stripped.
 
@@ -103,9 +105,10 @@ and IP literals that are not globally routable or use ambiguous numeric forms
 such as `127.1`. **No DNS lookup or fetch is performed:** validation is
 purely syntactic, so an accepted link may still point at malicious content.
 
-Status codes: `201` with `{"code": "AbC123_xYz-9"}` (codes are 12 URL-safe,
-case-sensitive characters); `400` malformed JSON, wrong schema, or invalid
-URL; `413` body larger than 8 KiB; `415` unsupported content type; `503`
+Status codes: `201` with `{"code": "AbCd1234"}` (newly created codes are
+exactly 8 characters from A-Z, a-z, 0-9, case-sensitive); `400` malformed
+JSON, wrong schema, or invalid URL; `413` body larger than 8 KiB; `415`
+unsupported content type; `503`
 store at capacity (10,000 codes by default, with no endpoint to delete or
 expire links).
 
@@ -134,10 +137,10 @@ Create a link, inspect the redirect, and read the usage count:
 curl -sS -H 'Content-Type: application/json' \
        -d '{"url": "https://example.com/some/page"}' \
        https://short.example.com/api
-# => {"code": "AbC123_xYz-9"}
-curl -sS -i https://short.example.com/AbC123_xYz-9
+# => {"code": "AbCd1234"}
+curl -sS -i https://short.example.com/AbCd1234
 # => HTTP/2 308 ... Location: https://example.com/some/page
-curl -sS https://short.example.com/api/AbC123_xYz-9/stats
+curl -sS https://short.example.com/api/AbCd1234/stats
 # => {"count": 1}
 ```
 

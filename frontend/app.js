@@ -4,7 +4,7 @@
 // only to POST /api with no credentials, and renders results with
 // textContent only (no HTML injection).
 
-const CODE_RE = /^[A-Za-z0-9_-]{12}$/;
+const CODE_RE = /^[A-Za-z0-9]{8}$/;
 
 const form = document.getElementById("create-form");
 const urlInput = document.getElementById("url");
@@ -62,7 +62,7 @@ form.addEventListener("submit", async (event) => {
   if (response.ok) {
     // Validate the shape before building anything from it.
     if (data === null || typeof data !== "object"
-        || typeof data.code !== "string" || data.code.length !== 12 || !CODE_RE.test(data.code)) {
+        || typeof data.code !== "string" || data.code.length !== 8 || !CODE_RE.test(data.code)) {
       showError("Unexpected response from the service (HTTP " + response.status + ").");
       return;
     }

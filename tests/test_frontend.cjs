@@ -15,7 +15,7 @@ const vm = require("node:vm");
 
 const APP_JS = path.join(__dirname, "..", "frontend", "app.js");
 const ORIGIN = "https://frontend.test";
-const VALID_CODE = "AbCdEf123456";
+const VALID_CODE = "AbCd1234";
 
 // Minimal element stand-in: textContent assignment removes child nodes, as in
 // the DOM, so assertions on the result area see exactly what the script built.
@@ -127,7 +127,18 @@ test("valid response renders the short link as a same-origin clickable anchor", 
 });
 
 test("invalid codes are rejected without rendering any link", async () => {
-  const invalidCodes = ["short", "x".repeat(13), "has space1234", "abc!ef123456", 42, null];
+  const invalidCodes = [
+    "short",
+    "x".repeat(9), // one character too long
+    "AbC123_xYz-9", // old-style codes cannot be returned by creation
+    "AbCd1234\n",
+    "has space12",
+    "abc!ef12", // punctuation is not alphanumeric
+    "AbCd123-", // trailing punctuation
+    "AbCd123é", // non-ASCII
+    42,
+    null,
+  ];
   for (const code of invalidCodes) {
     const app = loadApp(fetchResponding(201, true, { code }));
     app.elements.url.value = "https://example.com/dest";

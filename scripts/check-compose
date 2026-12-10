@@ -185,7 +185,7 @@ request "POST /api with an invalid URL" 400 -X POST "https://api.localhost/api" 
 request "POST /api without credentials" 201 -X POST "https://api.localhost/api" \
   -H 'Content-Type: application/json' -d '{"url":"https://example.com/dest"}'
 code=$(sed -n 's/.*"code":"\([^"]*\)".*/\1/p' "$BODY")
-[[ "$code" =~ ^[a-zA-Z0-9_-]{12}$ ]] || fail "creation response has no valid code"
+[[ "$code" =~ ^[a-zA-Z0-9]{8}$ ]] || fail "creation response has no valid code"
 
 # The canonical public short link at /{code} carries the original
 # destination; HEAD does not count.
@@ -244,18 +244,17 @@ case "$out" in
   *) fail "expected 200 text/css for /style.css, got: $out" ;;
 esac
 
-# Everything else is not part of the public surface: not the frontend files
-# under names other than the exact asset paths, not root paths that are not
-# 12-character codes, and not 12-character codes that were never created.
+# Only exact asset paths and existing short links are served at the root.
 request "GET /index.html" 404 "https://api.localhost/index.html"
 request "GET /apix" 404 "https://api.localhost/apix"
 request "GET /bad.code1234" 404 "https://api.localhost/bad.code1234"
 request "GET /toolongcode12345" 404 "https://api.localhost/toolongcode12345"
-unknown_code=AAAAAAAAAAAA
+unknown_code=AAAAAAAA
 if [ "$code" = "$unknown_code" ]; then
-  unknown_code=BBBBBBBBBBBB
+  unknown_code=BBBBBBBB
 fi
 request "GET /$unknown_code (unknown code)" 404 "https://api.localhost/$unknown_code"
+request "GET /AAAAAAAAAAAA (unknown 12-character code)" 404 "https://api.localhost/AAAAAAAAAAAA"
 
 # Docs are off unless explicitly enabled.
 request "GET /api/docs (docs disabled)" 404 "https://api.localhost/api/docs"

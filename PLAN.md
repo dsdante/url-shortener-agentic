@@ -1,5 +1,8 @@
 # Tasks
 
+- `code-routing`: Accept the new code shape without breaking existing short links. Status: `in progress`. Attempts used: 0.
+- `code-creation`: Switch creation and its clients, documentation, and tests to eight ASCII alphanumerics. Status: `todo`. Attempts used: 0.
+
 # Decisions
 
 - Use Python 3.12 (a Docker image is available locally) and standard-library SQLite. Select a maintained WSGI framework and production server after checking security and availability.
@@ -8,6 +11,7 @@
 - Caddy is the only published service. Serve documentation only when explicitly enabled, and do not depend on a third-party CDN for it at runtime.
 - The reference Compose deployment is public, including link creation, with no secret or operator opt-in. Keep the backend's independently tested protected mode for custom deployments; do not expose an authentication toggle in the reference deployment. Keep storage, validation, and deployment hardening in place and document public-creation abuse risks.
 - Serve a dependency-free, same-origin frontend from Caddy. Generate canonical short links at `/{code}`; match only valid code-shaped paths at the root so unrelated paths remain 404. Creation, redirects, stats, and docs are part of the API under `/api`.
+- The eight-character restriction applies to creation. Keep existing 12-character links and their stats working to avoid invalidating stored URLs.
 
 # Questions for the user
 

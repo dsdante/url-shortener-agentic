@@ -27,3 +27,4 @@ The service must be available to any visitor without signing in.
 
 - Generated URLs must not contain the `/api` segment.
 - Treat `/api/{code}` as part of the API; do not describe it as a legacy path.
+- Generate URL codes exactly 8 characters long, using only ASCII letters (A-Z, a-z) and digits (0-9).

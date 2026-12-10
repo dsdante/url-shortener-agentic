@@ -12,9 +12,11 @@ Only Caddy publishes ports to the host.
 ## Public API
 
 The service is served at `https://$DOMAIN` (your `DOMAIN` from `.env`).
-Caddy forwards `/api` and everything below it to the backend with the
-`/api` prefix stripped; every other path — including `/`, `/apix`, or
-anything else — gets a `404` at the edge. The backend itself serves its
+The exact root `/` serves a static creation frontend from Caddy (read-only,
+along with its `/app.js` and `/style.css` assets). Caddy forwards `/api`
+and everything below it to the backend with the `/api` prefix stripped;
+every other path — including `/apix` or anything else — gets a `404` at
+the edge. The backend itself serves its
 handlers *without* the prefix; the table maps each public path to its
 backend handler:
 
@@ -288,10 +290,11 @@ your `.env`, or `.secrets/`. It boots the stack with Caddy publishing
 ephemeral loopback ports (`tests/compose.override.yaml`), serves the
 `.localhost` test domain from Caddy's internal CA, and verifies TLS with
 `curl --cacert` (no certificate verification is skipped). It then asserts
-the edge behaviour: HTTP redirects to HTTPS, unauthenticated `POST /api`
+the edge behaviour: HTTP redirects to HTTPS, the root serves the frontend
+form with a restrictive CSP, unauthenticated `POST /api`
 is `401`, authenticated creation returns `201` without a redirect, `GET`
 redirects with `308` while `HEAD` does not increment the count, stats
-survive a backend restart, non-`/api` paths (including `/apix`) are `404`,
+survive a backend restart, unrelated paths (including `/apix`) are `404`,
 the docs page is absent by default and appears with `ENABLE_DOCS=true`,
 and the backend publishes no ports and runs on a read-only filesystem.
 

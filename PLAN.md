@@ -1,5 +1,7 @@
 # Tasks
 
+- T1: Cover browser form submission, safe link rendering, and error handling in CI — in progress; attempts used: 0.
+- D1: Rewrite README for administrators and API integrators only — todo; attempts used: 0.
 
 # Decisions
 
@@ -8,6 +10,7 @@
 - Accept public HTTP(S) destinations without fetching them; reject unsafe URL syntax. Counts represent successful redirect responses, not unique visitors or destination visits. Use durable local storage with a size limit for this single-host service.
 - Caddy is the only published service. Serve documentation only when explicitly enabled, and do not depend on a third-party CDN for it at runtime.
 - Require an operator-provided creation token by default in Docker Compose to prevent arbitrary third parties filling the store or using the domain as an anonymous redirector. Redirects and stats remain public.
+- Serve a dependency-free, same-origin frontend from Caddy. It creates and displays short links using the existing API; browser users enter the optional creation token per submission, with no application persistence. Keep short links at `/api/{code}` and unrelated paths at 404.
 
 # Questions for the user
 

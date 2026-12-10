@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>URL shortener</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>URL shortener</h1>
+    <p>Enter a destination URL to create a short link. The creation token is
+    optional and only required when the service is configured to protect
+    creation.</p>
+    <!-- Inputs intentionally have no names so native form submission would
+         not serialize them, even without the frontend CSP. -->
+    <form id="create-form">
+      <noscript>JavaScript is required to create short links on this page.</noscript>
+      <div class="field">
+        <label for="url">Destination URL</label>
+        <input id="url" type="url" required autocomplete="off"
+               inputmode="url">
+      </div>
+      <div class="field">
+        <label for="token">Creation token (optional)</label>
+        <input id="token" type="password" autocomplete="off">
+      </div>
+      <button type="submit">Shorten</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p id="result"></p>
+  </main>
+</body>
+</html>

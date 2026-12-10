@@ -51,6 +51,16 @@ https://{$DOMAIN} {
 		import api-backend
 	}
 
+	# Static frontend: the exact root plus its two assets, read-only. The
+	# CSP is frontend-only (the docs page ships its own): local assets and
+	# same-origin fetch only, no framing, no base or form submission.
+	@frontend path / /app.js /style.css
+	handle @frontend {
+		root * /srv/frontend
+		header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		file_server
+	}
+
 	# Anything else is not part of the public surface.
 	handle {
 		respond "not found" 404

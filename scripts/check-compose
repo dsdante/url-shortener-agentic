@@ -218,8 +218,43 @@ request "stats after creation and HEAD" 200 "https://api.localhost/api/$code/sta
 count=$(sed -n 's/.*"count":\([0-9]\+\).*/\1/p' "$BODY")
 [ "$count" = "1" ] || fail "expected count 1, got: $(head -c 200 "$BODY")"
 
-# Everything outside /api is not part of the public surface.
-request "GET /" 404 "https://api.localhost/"
+# The exact root serves the static frontend form with a frontend-only CSP;
+# the two assets are served next to it, nothing else.
+out=$(fetch "https://api.localhost/") \
+  || fail "root request failed: $(head -c 200 "$WORK/curl.err")"
+case "$out" in
+  200\ text/html*) ;;
+  *) fail "expected 200 text/html for /, got: $out" ;;
+esac
+grep -q 'id="create-form"' "$BODY" || fail "root page does not serve the creation form"
+grep -q 'type="password"' "$BODY" || fail "creation form has no password token field"
+grep -q 'src="/app.js"' "$BODY" || fail "root page does not reference the external script"
+grep -q 'href="/style.css"' "$BODY" || fail "root page does not reference the external stylesheet"
+csp=$(grep -i '^content-security-policy:' "$HEADERS" | head -n1 | tr -d '\r')
+for directive in "default-src 'none'" "script-src 'self'" "style-src 'self'" \
+  "connect-src 'self'" "frame-ancestors 'none'" "base-uri 'none'" \
+  "form-action 'none'"; do
+  case "$csp" in
+    *"$directive"*) ;;
+    *) fail "frontend CSP is missing '$directive': $csp" ;;
+  esac
+done
+out=$(fetch "https://api.localhost/app.js") \
+  || fail "asset request failed: $(head -c 200 "$WORK/curl.err")"
+case "$out" in
+  200\ text/javascript*) ;;
+  *) fail "expected 200 text/javascript for /app.js, got: $out" ;;
+esac
+out=$(fetch "https://api.localhost/style.css") \
+  || fail "asset request failed: $(head -c 200 "$WORK/curl.err")"
+case "$out" in
+  200\ text/css*) ;;
+  *) fail "expected 200 text/css for /style.css, got: $out" ;;
+esac
+
+# Everything else outside /api is not part of the public surface, not even
+# the frontend files under names other than the exact asset paths.
+request "GET /index.html" 404 "https://api.localhost/index.html"
 request "GET /apix" 404 "https://api.localhost/apix"
 
 # Docs are off unless explicitly enabled.

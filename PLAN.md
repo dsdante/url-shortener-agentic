@@ -1,6 +1,5 @@
 # Tasks
 
-- D1: Rewrite README for administrators and API integrators only — in progress; attempts used: 0.
 
 # Decisions
 

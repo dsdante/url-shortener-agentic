@@ -184,3 +184,13 @@ scripts/check-compose
 The run prints one `PASS` line on success and exits non-zero with
 diagnostics on failure; all of its containers, networks, volumes, images,
 and temporary state are removed on exit, whether the run succeeds or not.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and push. On an
+`ubuntu-24.04` GitHub-hosted runner — Docker, the Compose plugin, and curl
+are preinstalled, and the quality gate falls back to its pinned Docker
+image when the tools are not present locally — it runs `scripts/check`
+(the quality gate) and then `scripts/check-compose` (the Compose HTTPS
+smoke test above). The job has a bounded runtime and the workflow uses
+minimal `contents: read` permissions with no secrets.

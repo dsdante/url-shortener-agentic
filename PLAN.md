@@ -1,6 +1,5 @@
 # Tasks
 
-- [todo] ci — Run the quality and deployment checks in GitHub Actions. Attempts used: 0.
 - [todo] docs — Document deployment and API use end-to-end. Attempts used: 0.
 
 # Decisions

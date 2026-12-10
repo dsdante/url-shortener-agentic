@@ -124,16 +124,44 @@ class DocsTestCase(unittest.TestCase):
         self.assertNotIn("security", post)
         self.assertNotIn(TOKEN, response.get_data(as_text=True))
 
+    def test_public_spec_advertises_no_auth_at_all(self) -> None:
+        # The public baseline must not show Swagger UI an auth prompt: no
+        # bearer scheme, no security requirement, no 401, and no auth prose.
+        client = self._client(enable_docs=True)
+        response = client.get("/openapi.json")
+        spec = response.get_json()
+        post = spec["paths"]["/"]["post"]
+        self.assertNotIn("security", post)
+        self.assertNotIn("401", post["responses"])
+        self.assertNotIn("securitySchemes", spec["components"])
+        body = response.get_data(as_text=True).lower()
+        self.assertNotIn("bearer", body)
+        self.assertNotIn("authorization", body)
+        self.assertNotIn("security", body)
+
     def test_spec_requires_bearer_on_creation_only_when_token_configured(self) -> None:
         client = self._client(enable_docs=True, creation_token=TOKEN)
-        spec = client.get("/openapi.json").get_json()
+        response = client.get("/openapi.json")
+        spec = response.get_json()
         post = spec["paths"]["/"]["post"]
         self.assertEqual(post["security"], [{"bearerAuth": []}])
-        self.assertEqual(spec["components"]["securitySchemes"]["bearerAuth"]["scheme"], "bearer")
+        scheme = spec["components"]["securitySchemes"]["bearerAuth"]
+        self.assertEqual(scheme["scheme"], "bearer")
+        self.assertEqual(scheme["type"], "http")
+        # The protected variant documents the 401 and the auth behavior.
+        unauthorized = post["responses"]["401"]
+        self.assertIn("WWW-Authenticate", unauthorized["description"])
+        self.assertEqual(
+            unauthorized["content"]["application/json"]["schema"],
+            {"$ref": "#/components/schemas/Error"},
+        )
+        self.assertIn("Bearer", spec["info"]["description"])
+        self.assertIn("Authorization: Bearer", post["description"])
         # Bearer stays off redirects and stats.
         self.assertNotIn("security", spec["paths"]["/{code}"]["get"])
         self.assertNotIn("security", spec["paths"]["/{code}/stats"]["get"])
-        body = client.get("/openapi.json").get_data(as_text=True)
+        self.assertNotIn("401", spec["paths"]["/{code}"]["get"]["responses"])
+        body = response.get_data(as_text=True)
         self.assertNotIn(TOKEN, body)
         self.assertNotIn("A" * 32, body)
 
@@ -148,6 +176,12 @@ class DocsTestCase(unittest.TestCase):
         self.assertEqual(spec["openapi"], "3.0.3")
         # Every $ref resolves within the document.
         self._check_refs(spec, spec)
+
+        # The injected protected variant keeps every $ref resolvable too.
+        protected = self._client(enable_docs=True, creation_token=TOKEN)
+        protected_spec = json.loads(protected.get("/openapi.json").get_data(as_text=True))
+        self.assertEqual(protected_spec["openapi"], "3.0.3")
+        self._check_refs(protected_spec, protected_spec)
 
     def _check_refs(self, node: object, root: object) -> None:
         if isinstance(node, dict):

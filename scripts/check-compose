@@ -287,11 +287,14 @@ grep -qi '^content-security-policy:' "$HEADERS" \
 request "POST /api with docs enabled" 201 -X POST "https://api.localhost/api" \
   -H 'Content-Type: application/json' -d '{"url":"https://example.com/dest2"}'
 
-# The OpenAPI spec is served without requiring credentials.
+# The public OpenAPI spec must not advertise or require bearer credentials.
 request "GET /api/openapi.json" 200 "https://api.localhost/api/openapi.json"
 grep -q '"openapi"' "$BODY" || fail "spec is not an OpenAPI document"
 if grep -q '"security"' "$BODY"; then
   fail "spec declares a security requirement for the public deployment"
+fi
+if grep -qi 'bearer' "$BODY"; then
+  fail "spec advertises bearer auth for the public deployment"
 fi
 
 # UI assets are served locally.

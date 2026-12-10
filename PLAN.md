@@ -1,7 +1,5 @@
 # Tasks
 
-- `public-spec` — Ensure the public OpenAPI document advertises no bearer credentials while keeping protected application-factory behavior intact. Status: in progress. Attempts used: 0.
-
 # Decisions
 
 - Use Python 3.12 (a Docker image is available locally) and standard-library SQLite. Select a maintained WSGI framework and production server after checking security and availability.

@@ -77,6 +77,21 @@ _PAGE = """<!DOCTYPE html>
 </html>
 """
 
+_INFO_AUTH_NOTE = " POST / requires an Authorization: Bearer header on this deployment."
+_POST_AUTH_NOTE = (
+    " This operation requires an Authorization: Bearer header; absent, malformed,"
+    " or mismatched credentials are rejected before the body is read."
+)
+_BEARER_SCHEME: dict[str, Any] = {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "Required on POST /. The token is configured out of band and never part of this document.",
+}
+_UNAUTHORIZED_RESPONSE: dict[str, Any] = {
+    "description": "Missing, malformed, or mismatched bearer credentials; the response carries a WWW-Authenticate: Bearer header.",
+    "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}},
+}
+
 
 def _dist_dir() -> Path:
     # Locate the package without importing it, so no untyped module is pulled
@@ -91,13 +106,17 @@ def register_docs(app: Flask, *, creation_token_configured: bool) -> Blueprint:
     """Add the docs page, spec, and asset routes to `app` and return the blueprint."""
     docs = Blueprint("docs", __name__)
 
-    # The static spec ships with the package data; when creation is protected,
-    # reflect that in the document by requiring the bearer scheme on POST /.
+    # Swagger should only offer an auth prompt when creation requires a token.
     spec: dict[str, Any] = json.loads(
         (Path(__file__).parent / "openapi.json").read_text(encoding="utf-8")
     )
     if creation_token_configured:
-        spec["paths"]["/"]["post"]["security"] = [{"bearerAuth": []}]
+        spec["info"]["description"] += _INFO_AUTH_NOTE
+        post = spec["paths"]["/"]["post"]
+        post["description"] += _POST_AUTH_NOTE
+        post["security"] = [{"bearerAuth": []}]
+        post["responses"]["401"] = _UNAUTHORIZED_RESPONSE
+        spec["components"]["securitySchemes"] = {"bearerAuth": _BEARER_SCHEME}
 
     # Relative asset and spec URLs resolve identically under /api/docs/
     # (proxied) and directly at /docs/ in Flask. The slash-less form

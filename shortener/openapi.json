@@ -3,7 +3,7 @@
   "info": {
     "title": "URL shortener API",
     "version": "0.0.0",
-    "description": "Maps long URLs to 12-character short codes, redirects to them, and reports usage counts. When the server is started with a creation token, POST / additionally requires a matching Authorization: Bearer header."
+    "description": "Maps long URLs to 12-character short codes, redirects to them, and reports usage counts."
   },
   "servers": [
     {
@@ -14,7 +14,7 @@
     "/": {
       "post": {
         "summary": "Create a short link",
-        "description": "Requires Content-Type: application/json and a body of exactly one member, url, holding an absolute ASCII http(s) URI of at most 2048 characters. When the server runs with a creation token, this operation additionally requires an Authorization: Bearer header; absent, malformed, or mismatched credentials are rejected before the body is read.",
+        "description": "Requires Content-Type: application/json and a body of exactly one member, url, holding an absolute ASCII http(s) URI of at most 2048 characters.",
         "operationId": "createUrl",
         "requestBody": {
           "required": true,
@@ -55,14 +55,6 @@
             }
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": {
-            "description": "Missing, malformed, or mismatched bearer credentials; the response carries a WWW-Authenticate: Bearer header.",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/Error" }
-              }
-            }
-          },
           "413": { "$ref": "#/components/responses/PayloadTooLarge" },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": {
@@ -200,13 +192,6 @@
             "schema": { "$ref": "#/components/schemas/Error" }
           }
         }
-      }
-    },
-    "securitySchemes": {
-      "bearerAuth": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "Required on POST / only when the server is started with a creation token. The token is configured out of band and never part of this document."
       }
     }
   }

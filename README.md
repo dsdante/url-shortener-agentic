@@ -19,6 +19,13 @@ curl -s -X POST https://host/ -H 'Content-Type: application/json' \
 
 Responds `201` with `{"code": "AbC123_xYz-9"}`.
 
+When the server is started with a creation token, `POST /` additionally
+requires an `Authorization: Bearer <token>` header; the scheme is
+case-insensitive and the token must match exactly. Absent, malformed, or
+mismatched credentials are rejected with `401` and a
+`WWW-Authenticate: Bearer` header, before the request body is read.
+Redirects, `HEAD`, and stats stay public.
+
 Accepted URLs must be absolute ASCII `http`/`https` URIs of at most 2048
 characters; percent-encoded non-ASCII (for example UTF-8 path segments) is
 allowed. Rejected with `400`: userinfo in the authority (`user@host`),
@@ -60,5 +67,10 @@ pip install -r requirements-dev.txt
 python -m unittest discover -v
 ```
 
-The application factory is `shortener.app.create_app(db_path, capacity=...)`
+The application factory is
+`shortener.app.create_app(db_path, capacity=..., creation_token=...)`
 and is intended to be served by a WSGI server such as the pinned Gunicorn.
+`creation_token` defaults to `None`, which leaves `POST /` open. A
+configured token must be 32–128 URL-safe ASCII characters (`[A-Za-z0-9_-]`);
+an invalid value raises `ValueError` at startup. The token is never
+included in error responses.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import re
 from pathlib import Path
 from typing import Any
@@ -15,8 +16,11 @@ from shortener.validation import InvalidURL, validate_url
 _MAX_BODY_BYTES = 8 * 1024
 # token_urlsafe(9) produces exactly 12 URL-safe, case-sensitive characters.
 _CODE_RE = re.compile(r"^[A-Za-z0-9_-]{12}$")
+# A configured creation token must be 32-128 URL-safe ASCII characters.
+_CREATION_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _STATUS_MESSAGES = {
     400: "bad request",
+    401: "unauthorized",
     404: "not found",
     405: "method not allowed",
     413: "request entity too large",
@@ -26,8 +30,19 @@ _STATUS_MESSAGES = {
 }
 
 
-def create_app(db_path: Path, *, capacity: int = 10_000) -> Flask:
-    """Build the shortener app backed by the SQLite file at `db_path`."""
+def create_app(
+    db_path: Path, *, capacity: int = 10_000, creation_token: str | None = None
+) -> Flask:
+    """Build the shortener app backed by the SQLite file at `db_path`.
+
+    With a `creation_token`, `POST /` additionally requires a matching
+    `Authorization: Bearer <token>` header; `None` leaves creation open.
+    """
+    # Validate the token before any side effect; the error message never
+    # includes the token itself.
+    if creation_token is not None and not _CREATION_TOKEN_RE.fullmatch(creation_token):
+        raise ValueError("creation_token must be 32-128 URL-safe ASCII characters")
+
     app = Flask(__name__)
     app.config["DB_PATH"] = db_path
     app.config["CAPACITY"] = capacity
@@ -79,6 +94,24 @@ def create_app(db_path: Path, *, capacity: int = 10_000) -> Flask:
         response.status_code = status
         return response
 
+    def _creation_authorized() -> bool:
+        # True when creation is unprotected; otherwise check credentials.
+        if creation_token is None:
+            return True
+        value = request.headers.get("Authorization")
+        if value is None:
+            return False
+        # A comma can never occur in a valid credential, so its presence
+        # means combined duplicate headers; fail closed on those.
+        if "," in value:
+            return False
+        scheme, _, credentials = value.partition(" ")
+        if scheme.lower() != "bearer" or not credentials:
+            return False
+        # Constant-time comparison over bytes; non-ASCII credentials simply
+        # never match the ASCII token.
+        return hmac.compare_digest(credentials.encode("utf-8"), creation_token.encode("ascii"))
+
     def _redirect_view(code: str) -> Response:
         if not _CODE_RE.fullmatch(code):
             return _error(404)
@@ -103,6 +136,11 @@ def create_app(db_path: Path, *, capacity: int = 10_000) -> Flask:
 
     @app.post("/")
     def create() -> Response | tuple[Response, int]:
+        # Authenticate before reading or parsing the request body.
+        if not _creation_authorized():
+            response = _error(401)
+            response.headers["WWW-Authenticate"] = "Bearer"
+            return response
         if not request.is_json:
             return _error(415)
         # MAX_CONTENT_LENGTH bounds the read itself; the explicit check

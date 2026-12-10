@@ -1,6 +1,6 @@
 # Tasks
 
-- [todo] access — Add an optional creation token and require it by default in the production deployment unless anonymous creation is deliberately enabled. Attempts used: 0.
+- [todo] test-layout — Separate creation-authentication tests from HTTP and URL validation tests to keep the suite navigable. Attempts used: 0.
 - [todo] spec — Add an opt-in API documentation page and OpenAPI description. Attempts used: 0.
 - [todo] deploy — Wire Docker Compose and Caddy, with public deployment hardening and proxy tests. Attempts used: 0.
 - [todo] ci — Run the quality and deployment checks in GitHub Actions. Attempts used: 0.

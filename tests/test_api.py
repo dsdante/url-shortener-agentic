@@ -2,39 +2,18 @@
 
 from __future__ import annotations
 
-import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 
-from flask import Flask
 from flask.testing import FlaskClient
-from werkzeug.test import TestResponse, run_wsgi_app
+from werkzeug.test import TestResponse
 
 from shortener.app import create_app
+from tests.http_helpers import _raw_post
 
 VALID_URL = "https://example.com/path?query=1#frag"
-# Obviously fake credential for auth tests, not a real secret.
-FAKE_TOKEN = "dummy-creation-token-0123456789abcdefghijklmnopqrstuvwxyz"
-
-
-class _TrackedStream:
-    """A WSGI input stream that counts every byte read from it.
-
-    Only ``read`` is implemented, so werkzeug's LimitedStream uses its
-    read path and every consumed byte is counted.
-    """
-
-    def __init__(self, data: bytes) -> None:
-        self._stream = io.BytesIO(data)
-        self.bytes_read = 0
-
-    def read(self, n: int = -1) -> bytes:
-        chunk = self._stream.read(n)
-        self.bytes_read += len(chunk)
-        return chunk
 
 
 class ApiTestCase(unittest.TestCase):
@@ -226,106 +205,6 @@ class ApiTestCase(unittest.TestCase):
         create_app(self.path)
         self.assertTrue(self.path.exists())
 
-    def test_startup_rejects_invalid_creation_tokens(self) -> None:
-        invalid = [
-            "",  # empty
-            "a" * 31,  # one char below the minimum
-            "a" * 129,  # one char above the maximum
-            "a" * 32 + "!",  # character outside the URL-safe set
-            "a" * 31 + " ",  # space
-            "a" * 16 + "é" * 16,  # non-ASCII
-        ]
-        for token in invalid:
-            with self.subTest(token=repr(token)):
-                with self.assertRaises(ValueError) as ctx:
-                    create_app(self.path, creation_token=token)
-                if token:
-                    # The startup error must never reflect the token.
-                    # (An empty token is a substring of every message.)
-                    self.assertNotIn(token, str(ctx.exception))
-
-    def test_boundary_length_tokens_are_accepted(self) -> None:
-        for token in ("a" * 32, "b" * 128):
-            with self.subTest(length=len(token)):
-                client = self._client(creation_token=token)
-                response = client.post(
-                    "/", json={"url": VALID_URL}, headers={"Authorization": f"Bearer {token}"}
-                )
-                self.assertEqual(response.status_code, 201)
-
-    def test_valid_token_allows_creation_and_leaves_reads_public(self) -> None:
-        client = self._client(creation_token=FAKE_TOKEN)
-        response = client.post(
-            "/", json={"url": VALID_URL}, headers={"Authorization": f"Bearer {FAKE_TOKEN}"}
-        )
-        self.assertEqual(response.status_code, 201)
-        code = response.get_json()["code"]
-        # Redirects, HEAD, and stats stay public even with a token configured.
-        self.assertEqual(client.get(f"/{code}").status_code, 308)
-        self.assertEqual(client.head(f"/{code}").status_code, 308)
-        self.assertEqual(client.get(f"/{code}/stats").get_json(), {"count": 1})
-
-    def test_bearer_scheme_is_case_insensitive(self) -> None:
-        client = self._client(creation_token=FAKE_TOKEN)
-        for scheme in ("bearer", "BEARER", "BeArEr"):
-            with self.subTest(scheme=scheme):
-                response = client.post(
-                    "/",
-                    json={"url": VALID_URL},
-                    headers={"Authorization": f"{scheme} {FAKE_TOKEN}"},
-                )
-                self.assertEqual(response.status_code, 201)
-
-    def test_unauthorized_creation_is_401_with_bearer_challenge(self) -> None:
-        client = self._client(creation_token=FAKE_TOKEN)
-        same_length_wrong = "z" * len(FAKE_TOKEN)
-        headers = [
-            {},  # absent
-            {"Authorization": ""},  # empty
-            {"Authorization": FAKE_TOKEN},  # no scheme
-            {"Authorization": "Bearer"},  # scheme without credentials
-            {"Authorization": f"Bearer{FAKE_TOKEN}"},  # no space after the scheme
-            {"Authorization": f"Basic {FAKE_TOKEN}"},  # wrong scheme
-            {"Authorization": f"Bearer {same_length_wrong}"},  # mismatched token
-            {"Authorization": f"Bearer {FAKE_TOKEN[:-1]}"},  # token one char shorter
-            {"Authorization": f"Bearer {FAKE_TOKEN}, Bearer {FAKE_TOKEN}"},  # combined duplicates
-            {"Authorization": f"Bearer {FAKE_TOKEN},{FAKE_TOKEN}"},  # combined, no space
-            {"Authorization": "Bearer " + "é" * len(FAKE_TOKEN)},  # non-ASCII credentials
-        ]
-        for extra in headers:
-            with self.subTest(headers=extra):
-                response = client.post(
-                    "/",
-                    data=json.dumps({"url": VALID_URL}),
-                    content_type="application/json",
-                    headers=extra,
-                )
-                self.assertEqual(response.status_code, 401)
-                self.assertEqual(response.get_json(), {"error": "unauthorized"})
-                self.assertEqual(response.headers["WWW-Authenticate"], "Bearer")
-                # The configured token must never be reflected in a response.
-                self.assertNotIn(FAKE_TOKEN, response.get_data(as_text=True))
-
-    def test_auth_is_checked_before_reading_the_body(self) -> None:
-        client = self._client(creation_token=FAKE_TOKEN)
-        # Without credentials even an oversized body or a wrong content type
-        # must give 401, not 413 or 415.
-        big = json.dumps({"url": "https://example.com/" + "a" * (8 * 1024)})
-        self.assertEqual(
-            client.post("/", data=big, content_type="application/json").status_code, 401
-        )
-        self.assertEqual(client.post("/", data=json.dumps({"url": VALID_URL})).status_code, 401)
-
-    def test_unauthorized_request_does_not_read_the_body(self) -> None:
-        app = create_app(self.path, creation_token=FAKE_TOKEN)
-        status, bytes_read = self._raw_post(
-            app,
-            b"x" * (1024 * 1024),
-            extra_environ={"HTTP_AUTHORIZATION": "Bearer nope"},
-        )
-        self.assertTrue(status.startswith("401"), status)
-        self.assertEqual(bytes_read, 0)
-
     def test_public_ip_literals_are_accepted(self) -> None:
         client = self._client()
         for url in ("http://8.8.8.8/", "https://[2001:4860:4860::8888]/"):
@@ -404,43 +283,18 @@ class ApiTestCase(unittest.TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.get_json(), {"error": "bad request"})
 
-    def _raw_post(
-        self,
-        app: Flask,
-        body: bytes,
-        *,
-        extra_environ: dict[str, Any] | None = None,
-    ) -> tuple[str, int]:
-        """POST raw bytes with no Content-Length, as a chunked server would."""
-        stream = _TrackedStream(body)
-        environ: dict[str, Any] = {
-            "REQUEST_METHOD": "POST",
-            "PATH_INFO": "/",
-            "SERVER_NAME": "localhost",
-            "SERVER_PORT": "80",
-            "SERVER_PROTOCOL": "HTTP/1.1",
-            "CONTENT_TYPE": "application/json",
-            "wsgi.url_scheme": "http",
-            "wsgi.input": stream,
-            "wsgi.input_terminated": True,
-        }
-        if extra_environ:
-            environ.update(extra_environ)
-        _, status, _ = run_wsgi_app(app, environ, buffered=True)
-        return status, stream.bytes_read
-
     def test_oversized_chunked_body_is_413_with_bounded_read(self) -> None:
         app = create_app(self.path)
         # A 1 MiB body with no Content-Length must still be rejected, and the
         # server must stop reading after at most MAX_CONTENT_LENGTH bytes.
-        status, bytes_read = self._raw_post(app, b"x" * (1024 * 1024))
+        status, bytes_read = _raw_post(app, b"x" * (1024 * 1024))
         self.assertTrue(status.startswith("413"), status)
         self.assertLessEqual(bytes_read, 8 * 1024 + 1)
 
     def test_chunked_body_without_content_length_is_parsed(self) -> None:
         app = create_app(self.path)
         body = json.dumps({"url": VALID_URL}).encode()
-        status, _ = self._raw_post(app, body)
+        status, _ = _raw_post(app, body)
         self.assertTrue(status.startswith("201"), status)
 
 

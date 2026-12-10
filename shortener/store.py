@@ -81,6 +81,11 @@ class Store:
             url: str = conn.execute("SELECT url FROM urls WHERE code = ?", (code,)).fetchone()[0]
             return url
 
+    def lookup(self, code: str) -> str | None:
+        """Return the URL without incrementing the hit count, or None."""
+        row = self._conn.execute("SELECT url FROM urls WHERE code = ?", (code,)).fetchone()
+        return None if row is None else str(row[0])
+
     def stats(self, code: str) -> int | None:
         """Return the hit count without incrementing it, or None if unknown."""
         row = self._conn.execute("SELECT hits FROM urls WHERE code = ?", (code,)).fetchone()

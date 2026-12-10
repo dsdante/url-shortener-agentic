@@ -1,0 +1,64 @@
+# URL shortener API
+
+A small Flask service that maps long URLs to 12-character short codes,
+redirects to them, and reports usage counts. Codes are URL-safe,
+case-sensitive, and generated randomly. Destinations are validated
+syntactically but never fetched or resolved.
+
+## Endpoints
+
+### `POST /`
+
+Create a short link. Requires `Content-Type: application/json` and a body
+of exactly one member, `url`, holding a string.
+
+```
+curl -s -X POST https://host/ -H 'Content-Type: application/json' \
+     -d '{"url": "https://example.com/some/page"}'
+```
+
+Responds `201` with `{"code": "AbC123_xYz-9"}`.
+
+Accepted URLs must be absolute ASCII `http`/`https` URIs of at most 2048
+characters; percent-encoded non-ASCII (for example UTF-8 path segments) is
+allowed. Rejected with `400`: userinfo in the authority (`user@host`),
+control characters or whitespace, backslashes, characters forbidden by the
+RFC 3986 component grammars, malformed percent escapes, invalid hosts or
+ports (including empty ones), single-label or local names (`localhost`,
+`.local`, `.internal`, …), and IP literals — IPv4 or bracketed IPv6 — that
+are not globally routable (multicast, loopback, private, link-local, or
+scoped addresses are refused) or that use ambiguous numeric forms such as
+`127.1` or `2130706433`. No DNS lookup or fetch is performed.
+
+Other failures: `400` malformed JSON or wrong schema, `415` unsupported
+content type, `413` body larger than 8 KiB, `503` store at capacity.
+
+### `GET /{code}` and `HEAD /{code}`
+
+Redirect to the original destination with `308 Permanent Redirect`; the
+destination is in the `Location` header. `HEAD` behaves identically but
+does not increment the usage count. Unknown or malformed codes give `404`.
+
+### `GET /{code}/stats`
+
+Responds `200` with `{"count": <number>}`: the number of successful
+redirect responses for the code. Reading stats does not increment the
+count. Unknown or malformed codes give `404`.
+
+## Errors
+
+All errors are JSON objects of the form `{"error": "..."}` with a generic
+message and no internal details. Responses for redirects, stats, and errors
+carry `Cache-Control: no-store`. Methods not allowed on a route get `405`
+with an `Allow` header.
+
+## Running locally
+
+```
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m unittest discover -v
+```
+
+The application factory is `shortener.app.create_app(db_path, capacity=...)`
+and is intended to be served by a WSGI server such as the pinned Gunicorn.

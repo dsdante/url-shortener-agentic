@@ -1,6 +1,5 @@
 # Tasks
 
-- root-short-links: Generate and serve public short links at `/{code}`. Status: in progress. Attempts used: 0.
 # Decisions
 
 - Use Python 3.12 (a Docker image is available locally) and standard-library SQLite. Select a maintained WSGI framework and production server after checking security and availability.

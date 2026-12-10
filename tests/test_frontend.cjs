@@ -119,7 +119,7 @@ test("valid response renders the short link as a same-origin clickable anchor", 
   assert.equal(result.children.length, 1, "expected exactly one rendered child");
   const link = result.children[0];
   assert.equal(link.tag, "a", "rendered element is not an anchor");
-  const expected = ORIGIN + "/api/" + VALID_CODE;
+  const expected = ORIGIN + "/" + VALID_CODE;
   assert.equal(link.href, expected);
   assert.ok(link.href.startsWith(ORIGIN + "/"), "link is not same-origin");
   assert.equal(link.textContent, expected, "link text does not show the target");

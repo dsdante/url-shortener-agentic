@@ -19,7 +19,7 @@ function showError(message) {
 function showSuccess(code) {
   // The code passed CODE_RE, so the only characters here are URL-safe; the
   // origin is fixed to this page's own origin.
-  const href = location.origin + "/api/" + code;
+  const href = location.origin + "/" + code;
   const link = document.createElement("a");
   link.href = href;
   link.textContent = href;

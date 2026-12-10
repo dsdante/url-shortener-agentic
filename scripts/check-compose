@@ -187,15 +187,20 @@ request "POST /api without credentials" 201 -X POST "https://api.localhost/api" 
 code=$(sed -n 's/.*"code":"\([^"]*\)".*/\1/p' "$BODY")
 [[ "$code" =~ ^[a-zA-Z0-9_-]{12}$ ]] || fail "creation response has no valid code"
 
-# Redirect carries the original destination; HEAD does not count.
-request "GET /api/$code" 308 "https://api.localhost/api/$code"
+# The canonical public short link at /{code} carries the original
+# destination; HEAD does not count.
+request "GET /$code" 308 "https://api.localhost/$code"
 loc=$(grep -i '^location:' "$HEADERS" | head -n1 | cut -d' ' -f2- | tr -d '\r')
 [ "$loc" = "https://example.com/dest" ] \
   || fail "redirect Location is not the original URL: '$loc'"
+request "HEAD /$code" 308 -I "https://api.localhost/$code"
+
+# The legacy /api/{code} link still redirects; HEAD only, so the count
+# below stays at the one counted root GET.
 request "HEAD /api/$code" 308 -I "https://api.localhost/api/$code"
 
 # Stats reflect exactly the one counted GET.
-request "stats after creation and HEAD" 200 "https://api.localhost/api/$code/stats"
+request "stats after creation and HEADs" 200 "https://api.localhost/api/$code/stats"
 count=$(sed -n 's/.*"count":\([0-9]\+\).*/\1/p' "$BODY")
 [ "$count" = "1" ] || fail "expected count 1, got: $(head -c 200 "$BODY")"
 
@@ -239,10 +244,18 @@ case "$out" in
   *) fail "expected 200 text/css for /style.css, got: $out" ;;
 esac
 
-# Everything else outside /api is not part of the public surface, not even
-# the frontend files under names other than the exact asset paths.
+# Everything else is not part of the public surface: not the frontend files
+# under names other than the exact asset paths, not root paths that are not
+# 12-character codes, and not 12-character codes that were never created.
 request "GET /index.html" 404 "https://api.localhost/index.html"
 request "GET /apix" 404 "https://api.localhost/apix"
+request "GET /bad.code1234" 404 "https://api.localhost/bad.code1234"
+request "GET /toolongcode12345" 404 "https://api.localhost/toolongcode12345"
+unknown_code=AAAAAAAAAAAA
+if [ "$code" = "$unknown_code" ]; then
+  unknown_code=BBBBBBBBBBBB
+fi
+request "GET /$unknown_code (unknown code)" 404 "https://api.localhost/$unknown_code"
 
 # Docs are off unless explicitly enabled.
 request "GET /api/docs (docs disabled)" 404 "https://api.localhost/api/docs"

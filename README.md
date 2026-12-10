@@ -75,14 +75,18 @@ docker compose start backend
 
 The service is served at `https://$DOMAIN`. The exact root `/` serves a
 browser creation form: one destination URL field, no credentials, and the
-short link is shown in the page (JavaScript required). Caddy forwards
-`/api` and everything below it to the backend with the prefix stripped.
+short link is shown in the page (JavaScript required). The canonical public
+redirect URL is `https://$DOMAIN/{code}` — a single-segment path of exactly
+12 URL-safe characters — which Caddy forwards to the backend unchanged. Caddy
+also forwards `/api` and everything below it to the backend with the prefix
+stripped; the `/api/{code}` redirect form is retained for backwards
+compatibility with links created before this change.
 
 | Public path              | Purpose                             |
 | ------------------------ | ----------------------------------- |
+| `GET`/`HEAD /{code}`      | canonical public redirect (`308`)   |
 | `POST /api`              | create a short link                 |
-| `GET /api/{code}`        | redirect to the destination (`308`) |
-| `HEAD /api/{code}`       | redirect, does not increment count  |
+| `GET`/`HEAD /api/{code}`  | legacy public redirect (`308`)      |
 | `GET /api/{code}/stats`  | usage count                         |
 | `GET /api/docs` (opt-in) | Swagger UI                          |
 
@@ -106,11 +110,12 @@ URL; `413` body larger than 8 KiB; `415` unsupported content type; `503`
 store at capacity (10,000 codes by default, with no endpoint to delete or
 expire links).
 
-### `GET`/`HEAD /api/{code}` and `GET /api/{code}/stats`
+### Redirects and usage stats
 
-Redirect: `308 Permanent Redirect` with the destination in `Location`.
+Redirect: `308 Permanent Redirect` with the destination in `Location`, on the
+canonical root path `/{code}` and on the legacy `/api/{code}` path alike.
 `HEAD` behaves identically but does **not** increment the usage count.
-Stats: `200` with `{"count": <number>}`, the number of successful `GET`
+`GET /api/{code}/stats`: `200` with `{"count": <number>}`, the number of successful `GET`
 redirect responses; `HEAD` redirects and reading stats do not increment
 the count. Unknown or malformed codes give `404` on both routes.
 
@@ -131,7 +136,7 @@ curl -sS -H 'Content-Type: application/json' \
        -d '{"url": "https://example.com/some/page"}' \
        https://short.example.com/api
 # => {"code": "AbC123_xYz-9"}
-curl -sS -i https://short.example.com/api/AbC123_xYz-9
+curl -sS -i https://short.example.com/AbC123_xYz-9
 # => HTTP/2 308 ... Location: https://example.com/some/page
 curl -sS https://short.example.com/api/AbC123_xYz-9/stats
 # => {"count": 1}

@@ -10,9 +10,7 @@
 <body>
   <main>
     <h1>URL shortener</h1>
-    <p>Enter a destination URL to create a short link. The creation token is
-    optional and only required when the service is configured to protect
-    creation.</p>
+    <p>Enter a destination URL to create a short link.</p>
     <!-- Inputs intentionally have no names so native form submission would
          not serialize them, even without the frontend CSP. -->
     <form id="create-form">
@@ -21,10 +19,6 @@
         <label for="url">Destination URL</label>
         <input id="url" type="url" required autocomplete="off"
                inputmode="url">
-      </div>
-      <div class="field">
-        <label for="token">Creation token (optional)</label>
-        <input id="token" type="password" autocomplete="off">
       </div>
       <button type="submit">Shorten</button>
     </form>

@@ -208,7 +208,13 @@ case "$out" in
   *) fail "expected 200 text/html for /, got: $out" ;;
 esac
 grep -q 'id="create-form"' "$BODY" || fail "root page does not serve the creation form"
-grep -q 'type="password"' "$BODY" || fail "creation form has no password token field"
+grep -q 'id="url"' "$BODY" || fail "creation form has no destination URL field"
+if grep -q 'type="password"' "$BODY"; then
+  fail "destination-only creation form still has a password field"
+fi
+if grep -q 'id="token"' "$BODY"; then
+  fail "destination-only creation form still has a token field"
+fi
 grep -q 'src="/app.js"' "$BODY" || fail "root page does not reference the external script"
 grep -q 'href="/style.css"' "$BODY" || fail "root page does not reference the external stylesheet"
 csp=$(grep -i '^content-security-policy:' "$HEADERS" | head -n1 | tr -d '\r')

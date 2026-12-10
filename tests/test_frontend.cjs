@@ -2,8 +2,10 @@
 
 // Behavior tests for the frontend form script (frontend/app.js). Runs the
 // real script inside node:vm against minimal stub document/fetch objects:
-// this verifies handler behavior (request shape, token handling, rendering,
-// error feedback), not browser end-to-end integration.
+// this verifies handler behavior (request shape, rendering, error feedback),
+// not browser end-to-end integration. The stub document deliberately has no
+// token node: the public form is destination-only, and the script must not
+// look for a credential element (it fails loudly against token-aware code).
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -41,9 +43,10 @@ class StubElement {
 }
 
 // Loads app.js in a fresh context and returns the stub elements plus a log of
-// every fetch call. fetchImpl backs the stub fetch.
+// every fetch call. fetchImpl backs the stub fetch. The element set matches
+// the destination-only public form: there is no token node to find.
 function loadApp(fetchImpl) {
-  const ids = ["create-form", "url", "token", "status", "result"];
+  const ids = ["create-form", "url", "status", "result"];
   const elements = {};
   for (const id of ids) elements[id] = new StubElement(id);
   const document = {
@@ -86,10 +89,9 @@ function fetchResponding(status, ok, payload) {
     Promise.resolve({ ok, status, json: () => Promise.resolve(payload) });
 }
 
-test("submit posts the URL to /api as JSON with the bearer token and clears the token field", async () => {
+test("submit posts only the destination URL to /api as JSON with no credentials", async () => {
   const app = loadApp(fetchResponding(201, true, { code: VALID_CODE }));
   app.elements.url.value = "https://example.com/dest";
-  app.elements.token.value = "secret-token";
 
   const event = await submit(app);
 
@@ -98,21 +100,13 @@ test("submit posts the URL to /api as JSON with the bearer token and clears the 
   const [url, options] = app.calls[0];
   assert.equal(url, "/api");
   assert.equal(options.method, "POST");
-  assert.equal(options.headers["Content-Type"], "application/json");
-  assert.equal(options.headers["Authorization"], "Bearer secret-token");
-  assert.deepEqual(JSON.parse(options.body), { url: "https://example.com/dest" });
-  assert.equal(app.elements.token.value, "", "token field was not cleared");
-});
-
-test("submit omits the Authorization header when no token was entered", async () => {
-  const app = loadApp(fetchResponding(201, true, { code: VALID_CODE }));
-  app.elements.url.value = "https://example.com/dest";
-
-  await submit(app);
-
-  const [, options] = app.calls[0];
-  assert.equal("Authorization" in options.headers, false,
-    "Authorization header sent without a token");
+  assert.equal(options.mode, "same-origin");
+  assert.equal(options.redirect, "error");
+  assert.deepEqual({ ...options.headers },
+    { "Content-Type": "application/json" },
+    "request headers are not exactly the credential-free set");
+  assert.deepEqual(JSON.parse(options.body), { url: "https://example.com/dest" },
+    "request body is not exactly the destination URL member");
 });
 
 test("valid response renders the short link as a same-origin clickable anchor", async () => {
@@ -148,25 +142,23 @@ test("invalid codes are rejected without rendering any link", async () => {
 });
 
 test("failed request surfaces the server's error detail without a link", async () => {
-  const app = loadApp(fetchResponding(401, false, { error: "creation token required" }));
+  const app = loadApp(fetchResponding(400, false, { error: "invalid URL" }));
   app.elements.url.value = "https://example.com/dest";
 
   await submit(app);
 
   assert.equal(app.elements.result.children.length, 0, "link rendered on error");
   const status = app.elements.status.textContent;
-  assert.match(status, /401/, "status does not mention the HTTP status");
-  assert.match(status, /creation token required/, "status omits the server error detail");
+  assert.match(status, /400/, "status does not mention the HTTP status");
+  assert.match(status, /invalid URL/, "status omits the server error detail");
 });
 
-test("network failure shows useful feedback and still clears the token field", async () => {
+test("network failure shows useful feedback and renders no link", async () => {
   const app = loadApp(() => Promise.reject(new Error("offline")));
   app.elements.url.value = "https://example.com/dest";
-  app.elements.token.value = "secret-token";
 
   await submit(app);
 
-  assert.equal(app.elements.token.value, "", "token field was not cleared");
   assert.equal(app.elements.result.children.length, 0, "link rendered on network failure");
   assert.match(app.elements.status.textContent, /network error/i,
     "status does not report a network error");

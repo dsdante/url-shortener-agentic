@@ -1,14 +1,13 @@
 "use strict";
 
-// Same-origin creation form for the URL shortener. Talks only to POST /api,
-// never persists the creation token, and renders results with textContent
-// only (no HTML injection).
+// Same-origin, destination-only creation form for the URL shortener. Talks
+// only to POST /api with no credentials, and renders results with
+// textContent only (no HTML injection).
 
 const CODE_RE = /^[A-Za-z0-9_-]{12}$/;
 
 const form = document.getElementById("create-form");
 const urlInput = document.getElementById("url");
-const tokenInput = document.getElementById("token");
 const statusEl = document.getElementById("status");
 const resultEl = document.getElementById("result");
 
@@ -35,22 +34,13 @@ form.addEventListener("submit", async (event) => {
   resultEl.textContent = "";
 
   const url = urlInput.value;
-  // Read then clear the token immediately: it is never stored, and the field
-  // is empty again even if the request fails.
-  const token = tokenInput.value;
-  tokenInput.value = "";
-
-  const headers = { "Content-Type": "application/json" };
-  if (token !== "") {
-    headers["Authorization"] = "Bearer " + token;
-  }
 
   statusEl.textContent = "Shortening…";
   let response;
   try {
     response = await fetch("/api", {
       method: "POST",
-      headers: headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: url }),
       mode: "same-origin",
       redirect: "error",

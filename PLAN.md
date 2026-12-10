@@ -1,7 +1,6 @@
 # Tasks
 
-- `public-form` — Remove the creation-token UI and request handling from the public form; update browser tests and deployment documentation. Status: in progress. Attempts used: 0.
-- `public-spec` — Ensure the public OpenAPI document advertises no bearer credentials while keeping protected application-factory behavior intact. Status: todo. Attempts used: 0.
+- `public-spec` — Ensure the public OpenAPI document advertises no bearer credentials while keeping protected application-factory behavior intact. Status: in progress. Attempts used: 0.
 
 # Decisions
 

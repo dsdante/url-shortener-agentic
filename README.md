@@ -74,8 +74,8 @@ docker compose start backend
 ## API
 
 The service is served at `https://$DOMAIN`. The exact root `/` serves a
-browser creation form (destination URL plus an optional creation-token field;
-JavaScript required; the page does not save the token). Caddy forwards
+browser creation form: one destination URL field, no credentials, and the
+short link is shown in the page (JavaScript required). Caddy forwards
 `/api` and everything below it to the backend with the prefix stripped.
 
 | Public path              | Purpose                             |

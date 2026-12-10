@@ -158,3 +158,29 @@ The API is then at `https://$DOMAIN/api` (for example
 `POST https://short.example.com/api` with an
 `Authorization: Bearer <token>` header), redirects at `https://$DOMAIN/api/{code}`,
 and stats at `https://$DOMAIN/api/{code}/stats`.
+
+## Compose smoke test
+
+`scripts/check-compose` exercises the production `compose.yaml` end to end
+in a throwaway Compose project, so it never touches a running stack, your
+`.env`, or `.secrets/`. It boots the stack with Caddy publishing ephemeral
+loopback ports (`tests/compose.override.yaml`), serves the `.localhost`
+test domain from Caddy's internal CA, and verifies TLS with `curl --cacert`
+(no certificate verification is skipped). It then asserts the edge
+behaviour: HTTP redirects to HTTPS, unauthenticated `POST /api` is `401`,
+authenticated creation returns `201` without a redirect, `GET` redirects
+with `308` while `HEAD` does not increment the count, stats survive a
+backend restart, non-`/api` paths (including `/apix`) are `404`, the docs
+page is absent by default and appears with `ENABLE_DOCS=true`, and the
+backend publishes no ports and runs on a read-only filesystem.
+
+Requirements: Docker with the Compose plugin v2.24.4 or newer (for the
+`!override` merge tag), `curl`, and `timeout` from coreutils.
+
+```
+scripts/check-compose
+```
+
+The run prints one `PASS` line on success and exits non-zero with
+diagnostics on failure; all of its containers, networks, volumes, images,
+and temporary state are removed on exit, whether the run succeeds or not.

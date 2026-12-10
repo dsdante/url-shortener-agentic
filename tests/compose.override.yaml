@@ -1,0 +1,23 @@
+# Test-only overrides merged on top of the production compose.yaml by
+# scripts/check-compose. They keep the production wiring intact and change
+# only what a loopback smoke test cannot use as-is:
+#
+#   - Caddy publishes ephemeral host ports bound to 127.0.0.1 only, so the
+#     test never occupies 80/443 and is unreachable from the network.
+#   - The creation-token secret is read from a temporary directory created
+#     by the check script (COMPOSE_TEST_SECRETS), never the repository's
+#     .secrets/ and never the user's .env.
+#
+# The domain stays whatever DOMAIN the check script puts in its temporary
+# env file; the script uses a ".localhost" domain so Caddy issues its
+# certificate from the internal CA instead of public ACME.
+
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:0:80"
+      - "127.0.0.1:0:443"
+
+secrets:
+  creation_token:
+    file: ${COMPOSE_TEST_SECRETS:?set by scripts/check-compose}/creation_token

@@ -1,6 +1,6 @@
 # Tasks
 
-- [todo] deploy-test — Add a repeatable Docker Compose HTTPS integration check for the deployment. Attempts used: 0.
+- [todo] startup — Disable unused startup control and trust-store operations on read-only containers. Attempts used: 0.
 - [todo] ci — Run the quality and deployment checks in GitHub Actions. Attempts used: 0.
 - [todo] docs — Document deployment and API use end-to-end. Attempts used: 0.
 

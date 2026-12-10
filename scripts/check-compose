@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# Compose smoke test: boots the production compose.yaml in a throwaway
+# Compose project and exercises the API end to end through Caddy HTTPS on
+# loopback. Test-only differences live in tests/compose.override.yaml:
+# ephemeral loopback-only published ports and a temporary secret source.
+#
+# Requirements: docker with the Compose plugin (v2.24.4+, for the !override
+# merge tag), curl, and standard coreutils. The user's .env and .secrets/
+# are never read or written; all state lives in a temporary directory that
+# the exit trap removes together with the project's containers, networks,
+# and volumes.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+BUILD_TIMEOUT=900    # first `up`: image build plus health waits
+UP_TIMEOUT=300       # any later `up` (recreate + health waits)
+CURL_TIMEOUT=10      # bound on every HTTP request
+REQUEST_TIMEOUT=30   # bound on one wrapped curl invocation
+HEALTH_TIMEOUT=60    # wait for the backend healthcheck after a restart
+DOWN_TIMEOUT=60      # bound on the cleanup `down`
+MIN_COMPOSE=2.24.4   # first Compose version with the !override merge tag
+
+PROJECT=""
+WORK=""
+
+fail() {
+  echo "FAIL: $*" >&2
+  # Diagnostics only: container state and recent logs for this project,
+  # never anything belonging to another stack.
+  if [ -n "$PROJECT" ]; then
+    local ids id
+    ids=$(timeout 10 docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null)
+    if [ -n "$ids" ]; then
+      for id in $ids; do
+        echo "--- docker ps ($id) ---" >&2
+        timeout 10 docker ps -a --filter "id=$id" --format '{{.Names}} {{.Status}}' >&2 2>/dev/null
+        echo "--- docker logs --tail 20 ($id) ---" >&2
+        timeout 10 docker logs --tail 20 "$id" >&2 2>&1
+      done
+    fi
+  fi
+  exit 1
+}
+
+command -v docker >/dev/null 2>&1 || fail "docker not found"
+command -v curl >/dev/null 2>&1 || fail "curl not found"
+command -v timeout >/dev/null 2>&1 || fail "timeout not found"
+
+compose_ver=$(timeout 10 docker compose version --short 2>/dev/null) \
+  || fail "docker compose is not available"
+compose_ver=${compose_ver#v}
+if [ "$(printf '%s\n%s\n' "$MIN_COMPOSE" "$compose_ver" | sort -V | head -n1)" != "$MIN_COMPOSE" ]; then
+  fail "docker compose $compose_ver is too old; $MIN_COMPOSE or newer is required (for !override)"
+fi
+
+WORK=$(mktemp -d) || fail "could not create a temporary directory"
+PROJECT="urlsc-check-$$-$RANDOM"
+
+# Exported values take precedence over Compose's --env-file. Never let an
+# operator's shell send this test to a real domain or alter the test modes.
+unset DOMAIN ENABLE_DOCS ALLOW_ANONYMOUS_CREATION
+
+# Fixed invocation of this project's compose file set; an array so it can
+# prefix `timeout`, which cannot run shell functions.
+COMPOSE=(docker compose --project-name "$PROJECT" --env-file "$WORK/env"
+  -f compose.yaml -f tests/compose.override.yaml)
+
+cleanup() {
+  local status=$?
+  # Targeted at this project's own ephemeral resources only: never
+  # `docker system prune` or any global removal.
+  if [ -f "$WORK/env" ]; then
+    if ! timeout "$DOWN_TIMEOUT" "${COMPOSE[@]}" \
+      down --volumes --remove-orphans -t 10 >"$WORK/down.log" 2>&1; then
+      cat "$WORK/down.log" >&2
+      status=1
+    fi
+  fi
+  # This run's own built image; `down` does not remove it and the project
+  # name is unique per run, so repeated runs would otherwise leak images.
+  if timeout 10 docker image inspect "${PROJECT}-backend" >/dev/null 2>&1; then
+    timeout 30 docker rmi "${PROJECT}-backend" >/dev/null || status=1
+  fi
+  rm -rf -- "$WORK" || status=1
+  if [ "$status" -eq 0 ]; then
+    echo "PASS: compose smoke test (project $PROJECT)"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Temporary creation token: URL-safe, within the 32-128 character bound the
+# app enforces, and world-readable so the unprivileged container user can
+# read the bind-mounted secret (Compose preserves the host file mode).
+mkdir -p "$WORK/secrets"
+od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$WORK/secrets/creation_token"
+token_len=$(wc -c < "$WORK/secrets/creation_token")
+{ [ "$token_len" -ge 32 ] && [ "$token_len" -le 128 ]; } \
+  || fail "could not generate a creation token ($token_len bytes)"
+chmod 444 "$WORK/secrets/creation_token"
+export COMPOSE_TEST_SECRETS="$WORK/secrets"
+
+# ".localhost" makes Caddy issue from its internal CA: no public DNS, no
+# ACME, and curl still verifies the certificate against the real hostname.
+printf 'DOMAIN=api.localhost\n' > "$WORK/env"
+
+# Bearer credential via a curl config file, never a command-line argument.
+{ printf 'header = "Authorization: Bearer '
+  cat "$WORK/secrets/creation_token"
+  printf '"\n'; } > "$WORK/auth.conf"
+chmod 600 "$WORK/auth.conf"
+
+BODY="$WORK/body"
+HEADERS="$WORK/headers"
+
+# fetch <curl-args...>: request through Caddy with the certificate verified
+# against the local CA and the URL hostname/SNI preserved via --connect-to.
+# Writes the body and response headers to fixed files and echoes
+# "<status> <content-type> <redirect-url>".
+fetch() {
+  : > "$BODY"
+  : > "$HEADERS"
+  timeout "$REQUEST_TIMEOUT" curl -q -sS --noproxy '*' --max-time "$CURL_TIMEOUT" \
+    --cacert "$WORK/root.crt" \
+    --connect-to "api.localhost:443:127.0.0.1:$https_port" \
+    -D "$HEADERS" -o "$BODY" -w '%{http_code} %{content_type} %{redirect_url}' \
+    "$@" 2>"$WORK/curl.err"
+}
+
+# request <what> <expected-status> <curl-args...>
+request() {
+  local what="$1" want="$2" out
+  shift 2
+  out=$(fetch "$@") || fail "$what: curl failed: $(head -c 200 "$WORK/curl.err")"
+  if [ "${out%% *}" != "$want" ]; then
+    fail "$what: expected HTTP $want, got ${out%% *}; body: $(head -c 200 "$BODY")"
+  fi
+}
+
+# --- Start the stack -------------------------------------------------------
+
+timeout "$BUILD_TIMEOUT" "${COMPOSE[@]}" up -d --build --wait --wait-timeout 180 \
+  >"$WORK/up.log" 2>&1 \
+  || fail "compose up --build --wait failed: $(tail -c 400 "$WORK/up.log")"
+
+caddy_id=$(timeout 10 "${COMPOSE[@]}" ps -q caddy) || fail "could not find the caddy container"
+backend_id=$(timeout 10 "${COMPOSE[@]}" ps -q backend) || fail "could not find the backend container"
+{ [ -n "$caddy_id" ] && [ -n "$backend_id" ]; } || fail "caddy or backend container is missing"
+
+# Only Caddy publishes ports, and only on the loopback interface; the port
+# lookup below accepts 127.0.0.1 bindings exclusively.
+published=$(timeout 10 docker port "$caddy_id") || fail "docker port failed for caddy"
+http_port=$(printf '%s\n' "$published" | sed -n 's|^80/tcp -> 127\.0\.0\.1:\([0-9]*\)$|\1|p')
+https_port=$(printf '%s\n' "$published" | sed -n 's|^443/tcp -> 127\.0\.0\.1:\([0-9]*\)$|\1|p')
+{ [ -n "$http_port" ] && [ -n "$https_port" ]; } \
+  || fail "caddy does not publish 80/443 on 127.0.0.1 only: $published"
+
+backend_bindings=$(timeout 10 docker inspect -f '{{json .HostConfig.PortBindings}}' "$backend_id") \
+  || fail "docker inspect failed for backend"
+case "$backend_bindings" in
+  null | '{}') ;;
+  *) fail "backend must not publish ports, got: $backend_bindings" ;;
+esac
+
+backend_ro=$(timeout 10 docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$backend_id") || true
+[ "$backend_ro" = "true" ] || fail "backend root filesystem is not read-only"
+backend_user=$(timeout 10 docker inspect -f '{{.Config.User}}' "$backend_id") || true
+[ "$backend_user" = "shortener" ] || fail "backend does not run as the shortener user: '$backend_user'"
+backend_net=$(timeout 10 docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$backend_id") || true
+[ "$backend_net" = "${PROJECT}_internal " ] \
+  || fail "backend is not attached only to the internal network: $backend_net"
+net_internal=$(timeout 10 docker network inspect -f '{{.Internal}}' "${PROJECT}_internal") || true
+[ "$net_internal" = "true" ] || fail "the backend network is not internal"
+
+# The local CA root appears once Caddy has provisioned its internal issuer;
+# retry briefly so the first request never has to skip verification.
+for _ in $(seq 1 15); do
+  if timeout 10 "${COMPOSE[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$WORK/root.crt" \
+      >/dev/null 2>&1 && [ -s "$WORK/root.crt" ]; then
+    break
+  fi
+  sleep 2
+done
+[ -s "$WORK/root.crt" ] || fail "could not retrieve the Caddy local CA certificate"
+
+# --- Phase 1: production defaults ------------------------------------------
+
+# HTTP is redirected to HTTPS with the path and hostname preserved.
+out=$(timeout "$REQUEST_TIMEOUT" curl -q -sS --noproxy '*' --max-time "$CURL_TIMEOUT" \
+  --connect-to "api.localhost:80:127.0.0.1:$http_port" \
+  -o /dev/null -w '%{http_code} %{redirect_url}' "http://api.localhost/api" \
+  2>"$WORK/curl.err") || fail "HTTP request failed: $(head -c 200 "$WORK/curl.err")"
+[ "$out" = "308 https://api.localhost/api" ] \
+  || fail "expected 308 redirect to https://api.localhost/api, got: $out"
+
+# Unauthenticated creation is rejected before anything else happens.
+request "POST /api without credentials" 401 -X POST "https://api.localhost/api" \
+  -H 'Content-Type: application/json' -d '{"url":"https://example.com/dest"}'
+
+# Authenticated creation at the exact /api path: 201, no redirect.
+request "POST /api with credentials" 201 -K "$WORK/auth.conf" \
+  -H 'Content-Type: application/json' -d '{"url":"https://example.com/dest"}' \
+  -X POST "https://api.localhost/api"
+code=$(sed -n 's/.*"code":"\([^"]*\)".*/\1/p' "$BODY")
+[[ "$code" =~ ^[a-zA-Z0-9_-]{12}$ ]] || fail "creation response has no valid code"
+
+# Redirect carries the original destination; HEAD does not count.
+request "GET /api/$code" 308 "https://api.localhost/api/$code"
+loc=$(grep -i '^location:' "$HEADERS" | head -n1 | cut -d' ' -f2- | tr -d '\r')
+[ "$loc" = "https://example.com/dest" ] \
+  || fail "redirect Location is not the original URL: '$loc'"
+request "HEAD /api/$code" 308 -I "https://api.localhost/api/$code"
+
+# Stats reflect exactly the one counted GET.
+request "stats after creation and HEAD" 200 "https://api.localhost/api/$code/stats"
+count=$(sed -n 's/.*"count":\([0-9]\+\).*/\1/p' "$BODY")
+[ "$count" = "1" ] || fail "expected count 1, got: $(head -c 200 "$BODY")"
+
+# Everything outside /api is not part of the public surface.
+request "GET /" 404 "https://api.localhost/"
+request "GET /apix" 404 "https://api.localhost/apix"
+
+# Docs are off unless explicitly enabled.
+request "GET /api/docs (docs disabled)" 404 "https://api.localhost/api/docs"
+
+# --- Phase 2: data survives a backend restart ------------------------------
+
+timeout 120 "${COMPOSE[@]}" restart backend >/dev/null 2>&1 \
+  || fail "compose restart backend failed"
+health=""
+for _ in $(seq 1 "$HEALTH_TIMEOUT"); do
+  health=$(timeout 10 docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
+    "$backend_id" 2>/dev/null) || true
+  [ "$health" = "healthy" ] && break
+  sleep 1
+done
+[ "$health" = "healthy" ] || fail "backend did not become healthy again (status: ${health:-unknown})"
+request "stats after backend restart" 200 "https://api.localhost/api/$code/stats"
+count=$(sed -n 's/.*"count":\([0-9]\+\).*/\1/p' "$BODY")
+[ "$count" = "1" ] || fail "count was not retained across the restart: $(head -c 200 "$BODY")"
+
+# --- Phase 3: opt-in docs ---------------------------------------------------
+
+printf 'DOMAIN=api.localhost\nENABLE_DOCS=true\n' > "$WORK/env"
+timeout "$UP_TIMEOUT" "${COMPOSE[@]}" up -d --wait --wait-timeout 180 \
+  >"$WORK/up.log" 2>&1 \
+  || fail "compose up with ENABLE_DOCS=true failed: $(tail -c 400 "$WORK/up.log")"
+
+# /api/docs redirects to the slash form (a relative Location by design),
+# which serves the Swagger UI HTML.
+request "GET /api/docs (docs enabled)" 308 "https://api.localhost/api/docs"
+loc=$(grep -i '^location:' "$HEADERS" | head -n1 | cut -d' ' -f2- | tr -d '\r')
+case "$loc" in
+  docs/ | https://api.localhost/api/docs/) ;;
+  *) fail "docs redirect does not point at the slash form: '$loc'" ;;
+esac
+request "GET /api/docs/ HTML" 200 -L "https://api.localhost/api/docs"
+grep -q 'swagger-ui' "$BODY" || fail "docs page does not reference the Swagger UI assets"
+grep -qi '^content-security-policy:' "$HEADERS" \
+  || fail "docs page has no Content-Security-Policy header"
+
+# The OpenAPI spec is served and reflects token-protected creation.
+request "GET /api/openapi.json" 200 "https://api.localhost/api/openapi.json"
+grep -q '"openapi"' "$BODY" || fail "spec is not an OpenAPI document"
+grep -q 'bearerAuth' "$BODY" || fail "spec does not document bearer authentication"
+
+# UI assets are served locally.
+out=$(fetch "https://api.localhost/api/docs/swagger-ui-bundle.js") \
+  || fail "asset request failed: $(head -c 200 "$WORK/curl.err")"
+case "$out" in
+  200\ text/javascript*) ;;
+  *) fail "expected 200 text/javascript for swagger-ui-bundle.js, got: $out" ;;
+esac
+
+exit 0

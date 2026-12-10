@@ -1,6 +1,8 @@
 {
 	# No administrative API: nothing may reconfigure the running server.
 	admin off
+	# A local CA, when used, is trusted explicitly by the client, not installed here.
+	skip_install_trust
 
 	# Bound the request headers Caddy accepts (default 1 MB).
 	servers {

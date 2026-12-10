@@ -1,0 +1,35 @@
+# Everything the production image does not need at runtime.
+.git/
+.gitignore
+.github/
+.dockerignore
+Dockerfile
+docker-compose*.y*ml
+compose*.y*ml
+Caddyfile
+.env
+.env.*
+.env.example
+.secrets/
+*.db
+*.sqlite3
+
+# Development and tooling files.
+tests/
+scripts/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Project documentation and planning (not runtime inputs).
+README.md
+REQUIREMENTS.md
+PLAN.md
+AGENTS.md
+.opencode/
+pyproject.toml
+requirements-dev.txt

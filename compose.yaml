@@ -1,0 +1,89 @@
+# Production deployment: Caddy on the public edge, Gunicorn backend on an
+# isolated internal network. Copy .env.example to .env and set DOMAIN, and
+# create .secrets/creation_token (see README.md "Deployment") before up.
+
+name: url-shortener
+
+secrets:
+  creation_token:
+    file: .secrets/creation_token
+
+networks:
+  public: {}
+  # internal: no route off this network and none reaches it from outside,
+  # so the backend is reachable only through Caddy.
+  internal:
+    internal: true
+
+services:
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env (copy .env.example)}
+    ports:
+      # Only Caddy publishes ports; the backend is never exposed directly.
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - public
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      # Needed to bind the privileged ports 80/443 inside the container.
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  backend:
+    build: .
+    environment:
+      # Strict opt-in flags; anything other than the exact value "true"
+      # keeps docs disabled and creation token-gated.
+      ENABLE_DOCS: ${ENABLE_DOCS:-false}
+      ALLOW_ANONYMOUS_CREATION: ${ALLOW_ANONYMOUS_CREATION:-false}
+    volumes:
+      # Persistent SQLite database; the image owns /data for the app user
+      # so a fresh volume bootstraps successfully.
+      - backend-data:/data
+    secrets:
+      - creation_token
+    networks:
+      - internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      # TCP connect only: no dependency on docs or any app route.
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=2).close()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  caddy-data:
+  caddy-config:
+  backend-data:

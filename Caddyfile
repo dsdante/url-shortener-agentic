@@ -1,0 +1,56 @@
+{
+	# No administrative API: nothing may reconfigure the running server.
+	admin off
+
+	# Bound the request headers Caddy accepts (default 1 MB).
+	servers {
+		max_header_size 65536
+	}
+}
+
+# The backend lives only on the internal Docker network.
+(api-backend) {
+	reverse_proxy backend:8000 {
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 30s
+			write_timeout 30s
+			max_conns_per_host 64
+		}
+	}
+}
+
+# The site address comes from DOMAIN (.env). Automatic HTTPS obtains a
+# certificate for the domain and redirects HTTP to HTTPS.
+https://{$DOMAIN} {
+	# Finite request timeouts at the edge.
+	timeouts {
+		read_timeout 10s
+		write_timeout 30s
+	}
+
+	# Security headers. No Content-Security-Policy is set here: the docs
+	# page ships its own restrictive CSP and a second one would conflict.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+
+	# Exact /api (for example the creation POST) reaches the backend root
+	# without a redirect.
+	handle /api {
+		rewrite * /
+		import api-backend
+	}
+
+	# /api and everything below it: strip the prefix, forward to the backend.
+	handle_path /api/* {
+		import api-backend
+	}
+
+	# Anything else is not part of the public surface.
+	handle {
+		respond "not found" 404
+	}
+}

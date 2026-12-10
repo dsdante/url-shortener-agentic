@@ -88,3 +88,73 @@ and is intended to be served by a WSGI server such as the pinned Gunicorn.
 configured token must be 32–128 URL-safe ASCII characters (`[A-Za-z0-9_-]`);
 an invalid value raises `ValueError` at startup. The token is never
 included in error responses.
+
+## Deployment
+
+`compose.yaml` runs the stack with Caddy on the public edge and the
+Gunicorn backend on an internal Docker network: only Caddy publishes
+ports 80 and 443, and the backend is reachable exclusively through the
+proxy. Caddy handles automatic HTTPS for `DOMAIN` (HTTP is redirected to
+HTTPS) and forwards `/api` and everything below it to the backend with
+the `/api` prefix stripped; every other path is a `404`. The backend
+runs as a non-root user on a read-only filesystem with all Linux
+capabilities dropped and no privilege escalation; its SQLite database
+lives on a persistent volume at `/data/urls.db` owned by the app user,
+so a fresh volume bootstraps successfully.
+
+### 1. Configuration
+
+Copy the example environment file and set your domain. `DOMAIN` is
+required and must resolve to the host running Docker, with ports 80 and
+443 reachable from the internet so Caddy can obtain its certificate.
+
+```
+cp .env.example .env
+# edit .env: DOMAIN=short.example.com
+```
+
+### 2. Creation token
+
+The backend requires a bearer token for `POST /` unless anonymous
+creation is explicitly enabled. Generate a high-entropy token (32–128
+URL-safe characters), store it in a private directory on the host, and
+restrict its permissions. Compose bind-mounts it into the backend as a
+readable file at `/run/secrets/creation_token`:
+
+```
+install -m 700 -d .secrets
+(umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(36))" > .secrets/creation_token)
+chmod 444 .secrets/creation_token
+```
+
+Keep the directory at mode `0700` so only its owner can reach the file
+on the host. The file itself is readable by the unprivileged container
+user because Compose file-backed secrets preserve its host mode.
+
+Keep `.secrets/` out of version control (it is git-ignored) and never
+pass the token as an environment variable or command-line argument; the
+production entry point (`shortener/wsgi.py`) reads it only from the
+secret file and fails with a generic message if it is missing or
+malformed.
+
+### 3. Optional flags
+
+Both flags are strict opt-ins in `.env`: only the exact value `true`
+enables them.
+
+- `ENABLE_DOCS=true` serves the Swagger UI at `/api/docs`.
+- `ALLOW_ANONYMOUS_CREATION=true` removes the bearer-token requirement
+  for `POST /`. In this mode the secret file is still mounted, so create
+  it empty to satisfy Compose:
+  `install -m 444 /dev/null .secrets/creation_token` (replaces any existing token).
+
+### 4. Start
+
+```
+docker compose up -d --build
+```
+
+The API is then at `https://$DOMAIN/api` (for example
+`POST https://short.example.com/api` with an
+`Authorization: Bearer <token>` header), redirects at `https://$DOMAIN/api/{code}`,
+and stats at `https://$DOMAIN/api/{code}/stats`.

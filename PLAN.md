@@ -1,7 +1,6 @@
 # Tasks
 
-- T1: Cover browser form submission, safe link rendering, and error handling in CI — in progress; attempts used: 0.
-- D1: Rewrite README for administrators and API integrators only — todo; attempts used: 0.
+- D1: Rewrite README for administrators and API integrators only — in progress; attempts used: 0.
 
 # Decisions
 

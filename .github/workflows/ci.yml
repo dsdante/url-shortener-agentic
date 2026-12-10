@@ -18,5 +18,7 @@ jobs:
           persist-credentials: false
       - name: Quality gate
         run: scripts/check
+      - name: Frontend form behavior tests
+        run: timeout 120 node --test tests/test_frontend.cjs
       - name: Compose HTTPS smoke test
         run: scripts/check-compose

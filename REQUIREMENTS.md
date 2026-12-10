@@ -20,3 +20,7 @@ Add GitHub CI checks.
 
 Document deployment of the service and the backend API in `README.md`. Only put there the information that is relevant
 to the administrator and integration developers.
+
+## Visitor access
+
+The service must be available to any visitor without signing in.

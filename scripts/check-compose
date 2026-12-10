@@ -195,7 +195,7 @@ loc=$(grep -i '^location:' "$HEADERS" | head -n1 | cut -d' ' -f2- | tr -d '\r')
   || fail "redirect Location is not the original URL: '$loc'"
 request "HEAD /$code" 308 -I "https://api.localhost/$code"
 
-# The legacy /api/{code} link still redirects; HEAD only, so the count
+# The /api/{code} endpoint also redirects; HEAD only, so the count
 # below stays at the one counted root GET.
 request "HEAD /api/$code" 308 -I "https://api.localhost/api/$code"
 

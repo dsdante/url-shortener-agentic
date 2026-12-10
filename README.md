@@ -79,14 +79,13 @@ short link is shown in the page (JavaScript required). The canonical public
 redirect URL is `https://$DOMAIN/{code}` — a single-segment path of exactly
 12 URL-safe characters — which Caddy forwards to the backend unchanged. Caddy
 also forwards `/api` and everything below it to the backend with the prefix
-stripped; the `/api/{code}` redirect form is retained for backwards
-compatibility with links created before this change.
+stripped.
 
 | Public path              | Purpose                             |
 | ------------------------ | ----------------------------------- |
 | `GET`/`HEAD /{code}`      | canonical public redirect (`308`)   |
 | `POST /api`              | create a short link                 |
-| `GET`/`HEAD /api/{code}`  | legacy public redirect (`308`)      |
+| `GET`/`HEAD /api/{code}`  | API redirect (`308`)                |
 | `GET /api/{code}/stats`  | usage count                         |
 | `GET /api/docs` (opt-in) | Swagger UI                          |
 
@@ -112,8 +111,8 @@ expire links).
 
 ### Redirects and usage stats
 
-Redirect: `308 Permanent Redirect` with the destination in `Location`, on the
-canonical root path `/{code}` and on the legacy `/api/{code}` path alike.
+Both the generated short-link path `/{code}` and the API endpoint `/api/{code}`
+return `308 Permanent Redirect` with the destination in `Location`.
 `HEAD` behaves identically but does **not** increment the usage count.
 `GET /api/{code}/stats`: `200` with `{"count": <number>}`, the number of successful `GET`
 redirect responses; `HEAD` redirects and reading stats do not increment

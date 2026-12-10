@@ -59,6 +59,20 @@ message and no internal details. Responses for redirects, stats, and errors
 carry `Cache-Control: no-store`. Methods not allowed on a route get `405`
 with an `Allow` header.
 
+## API documentation
+
+The app factory accepts `enable_docs: bool = False`. When enabled, a
+Swagger UI page is served at `/docs` (it redirects to `/docs/`), the OpenAPI
+document at `/openapi.json`, and the UI assets are served locally from the
+pinned `flask-swagger-ui` package — no CDN or other external URLs are
+involved. When behind the Caddy proxy that strips `/api`, the page is
+reachable at `/api/docs`. With `enable_docs` unset or `False`, all of those
+paths return `404`. The docs page carries a restrictive
+`Content-Security-Policy` (scripts restricted to same origin plus the
+hashed bootstrap, `frame-ancestors 'none'`). The spec reflects the server
+mode: when a creation token is configured, `POST /` is documented as
+requiring bearer authentication; no token value appears in the document.
+
 ## Running locally
 
 ```
@@ -68,7 +82,7 @@ python -m unittest discover -v
 ```
 
 The application factory is
-`shortener.app.create_app(db_path, capacity=..., creation_token=...)`
+`shortener.app.create_app(db_path, capacity=..., creation_token=..., enable_docs=...)`
 and is intended to be served by a WSGI server such as the pinned Gunicorn.
 `creation_token` defaults to `None`, which leaves `POST /` open. A
 configured token must be 32–128 URL-safe ASCII characters (`[A-Za-z0-9_-]`);

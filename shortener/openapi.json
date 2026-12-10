@@ -1,0 +1,213 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "URL shortener API",
+    "version": "0.0.0",
+    "description": "Maps long URLs to 12-character short codes, redirects to them, and reports usage counts. When the server is started with a creation token, POST / additionally requires a matching Authorization: Bearer header."
+  },
+  "servers": [
+    {
+      "url": "/api"
+    }
+  ],
+  "paths": {
+    "/": {
+      "post": {
+        "summary": "Create a short link",
+        "description": "Requires Content-Type: application/json and a body of exactly one member, url, holding an absolute ASCII http(s) URI of at most 2048 characters. When the server runs with a creation token, this operation additionally requires an Authorization: Bearer header; absent, malformed, or mismatched credentials are rejected before the body is read.",
+        "operationId": "createUrl",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url"],
+                "additionalProperties": false,
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "example": "https://example.com/some/page"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Short link created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code"],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{12}$",
+                      "example": "AbC123_xYz-9"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": {
+            "description": "Missing, malformed, or mismatched bearer credentials; the response carries a WWW-Authenticate: Bearer header.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": { "$ref": "#/components/responses/PayloadTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "503": {
+            "description": "Store at capacity; the short link was not created.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{code}": {
+      "get": {
+        "summary": "Redirect to the original URL",
+        "description": "Responds 308 Permanent Redirect with the destination in the Location header. A successful GET increments the usage count; HEAD behaves identically but does not.",
+        "operationId": "redirectCode",
+        "parameters": [
+          { "$ref": "#/components/parameters/Code" }
+        ],
+        "responses": {
+          "308": {
+            "description": "Permanent redirect to the original URL.",
+            "headers": {
+              "Location": {
+                "description": "The original destination URL.",
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "head": {
+        "summary": "Redirect without incrementing the usage count",
+        "operationId": "headCode",
+        "parameters": [
+          { "$ref": "#/components/parameters/Code" }
+        ],
+        "responses": {
+          "308": {
+            "description": "Permanent redirect to the original URL.",
+            "headers": {
+              "Location": {
+                "description": "The original destination URL.",
+                "schema": { "type": "string" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/{code}/stats": {
+      "get": {
+        "summary": "Usage count for a code",
+        "description": "The number of successful redirect responses for the code. Reading stats does not increment the count.",
+        "operationId": "statsCode",
+        "parameters": [
+          { "$ref": "#/components/parameters/Code" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current usage count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["count"],
+                  "properties": {
+                    "count": { "type": "integer", "minimum": 0 }
+                  }
+                }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "Code": {
+        "name": "code",
+        "in": "path",
+        "required": true,
+        "description": "12-character URL-safe, case-sensitive short code.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{12}$"
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "description": "All errors are generic JSON objects with no internal details.",
+        "properties": {
+          "error": { "type": "string" }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Malformed JSON, wrong schema, or an invalid URL.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Unknown or malformed code.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "PayloadTooLarge": {
+        "description": "Request body larger than 8 KiB.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "UnsupportedMediaType": {
+        "description": "Content-Type is not application/json.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Required on POST / only when the server is started with a creation token. The token is configured out of band and never part of this document."
+      }
+    }
+  }
+}

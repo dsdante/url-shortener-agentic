@@ -1,6 +1,6 @@
 # Tasks
 
-- [todo] spec — Add an opt-in API documentation page and OpenAPI description. Attempts used: 0.
+- [todo] sqlite-flake — Diagnose and fix intermittent SQLite disk I/O errors during concurrent fresh database creation. Attempts used: 0.
 - [todo] deploy — Wire Docker Compose and Caddy, with public deployment hardening and proxy tests. Attempts used: 0.
 - [todo] ci — Run the quality and deployment checks in GitHub Actions. Attempts used: 0.
 - [todo] docs — Document deployment and API use end-to-end. Attempts used: 0.

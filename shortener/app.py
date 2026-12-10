@@ -10,6 +10,7 @@ from typing import Any
 from flask import Flask, Response, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
+from shortener.docs import register_docs
 from shortener.store import Store, StoreFull
 from shortener.validation import InvalidURL, validate_url
 
@@ -31,12 +32,19 @@ _STATUS_MESSAGES = {
 
 
 def create_app(
-    db_path: Path, *, capacity: int = 10_000, creation_token: str | None = None
+    db_path: Path,
+    *,
+    capacity: int = 10_000,
+    creation_token: str | None = None,
+    enable_docs: bool = False,
 ) -> Flask:
     """Build the shortener app backed by the SQLite file at `db_path`.
 
     With a `creation_token`, `POST /` additionally requires a matching
     `Authorization: Bearer <token>` header; `None` leaves creation open.
+
+    With `enable_docs`, a Swagger UI page is served at `/docs/` (and the
+    spec at `/openapi.json`); it is absent otherwise.
     """
     # Validate the token before any side effect; the error message never
     # includes the token itself.
@@ -167,5 +175,8 @@ def create_app(
         except StoreFull:
             return _error(503)
         return jsonify({"code": code}), 201
+
+    if enable_docs:
+        register_docs(app, creation_token_configured=creation_token is not None)
 
     return app

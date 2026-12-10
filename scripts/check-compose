@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # Compose smoke test: boots the production compose.yaml in a throwaway
-# Compose project and exercises the API end to end through Caddy HTTPS on
-# loopback. Test-only differences live in tests/compose.override.yaml:
-# ephemeral loopback-only published ports and a temporary secret source.
+# Compose project and exercises the public API end to end through Caddy
+# HTTPS on loopback. Test-only differences live in
+# tests/compose.override.yaml: ephemeral loopback-only published ports.
 #
 # Requirements: docker with the Compose plugin (v2.24.4+, for the !override
-# merge tag), curl, and standard coreutils. The user's .env and .secrets/
-# are never read or written; all state lives in a temporary directory that
-# the exit trap removes together with the project's containers, networks,
-# and volumes.
+# merge tag), curl, and standard coreutils. The user's .env is never read or
+# written; all state lives in a temporary directory that the exit trap
+# removes together with the project's containers, networks, and volumes.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
@@ -58,7 +57,7 @@ PROJECT="urlsc-check-$$-$RANDOM"
 
 # Exported values take precedence over Compose's --env-file. Never let an
 # operator's shell send this test to a real domain or alter the test modes.
-unset DOMAIN ENABLE_DOCS ALLOW_ANONYMOUS_CREATION
+unset DOMAIN ENABLE_DOCS
 
 # Fixed invocation of this project's compose file set; an array so it can
 # prefix `timeout`, which cannot run shell functions.
@@ -91,26 +90,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Temporary creation token: URL-safe, within the 32-128 character bound the
-# app enforces, and world-readable so the unprivileged container user can
-# read the bind-mounted secret (Compose preserves the host file mode).
-mkdir -p "$WORK/secrets"
-od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$WORK/secrets/creation_token"
-token_len=$(wc -c < "$WORK/secrets/creation_token")
-{ [ "$token_len" -ge 32 ] && [ "$token_len" -le 128 ]; } \
-  || fail "could not generate a creation token ($token_len bytes)"
-chmod 444 "$WORK/secrets/creation_token"
-export COMPOSE_TEST_SECRETS="$WORK/secrets"
-
 # ".localhost" makes Caddy issue from its internal CA: no public DNS, no
 # ACME, and curl still verifies the certificate against the real hostname.
 printf 'DOMAIN=api.localhost\n' > "$WORK/env"
-
-# Bearer credential via a curl config file, never a command-line argument.
-{ printf 'header = "Authorization: Bearer '
-  cat "$WORK/secrets/creation_token"
-  printf '"\n'; } > "$WORK/auth.conf"
-chmod 600 "$WORK/auth.conf"
 
 BODY="$WORK/body"
 HEADERS="$WORK/headers"
@@ -195,14 +177,13 @@ out=$(timeout "$REQUEST_TIMEOUT" curl -q -sS --noproxy '*' --max-time "$CURL_TIM
 [ "$out" = "308 https://api.localhost/api" ] \
   || fail "expected 308 redirect to https://api.localhost/api, got: $out"
 
-# Unauthenticated creation is rejected before anything else happens.
-request "POST /api without credentials" 401 -X POST "https://api.localhost/api" \
-  -H 'Content-Type: application/json' -d '{"url":"https://example.com/dest"}'
+# Public creation still rejects invalid URLs.
+request "POST /api with an invalid URL" 400 -X POST "https://api.localhost/api" \
+  -H 'Content-Type: application/json' -d '{"url":"not a url"}'
 
-# Authenticated creation at the exact /api path: 201, no redirect.
-request "POST /api with credentials" 201 -K "$WORK/auth.conf" \
-  -H 'Content-Type: application/json' -d '{"url":"https://example.com/dest"}' \
-  -X POST "https://api.localhost/api"
+# Credential-free creation at the exact /api path: 201, no redirect.
+request "POST /api without credentials" 201 -X POST "https://api.localhost/api" \
+  -H 'Content-Type: application/json' -d '{"url":"https://example.com/dest"}'
 code=$(sed -n 's/.*"code":"\([^"]*\)".*/\1/p' "$BODY")
 [[ "$code" =~ ^[a-zA-Z0-9_-]{12}$ ]] || fail "creation response has no valid code"
 
@@ -296,10 +277,16 @@ grep -q 'swagger-ui' "$BODY" || fail "docs page does not reference the Swagger U
 grep -qi '^content-security-policy:' "$HEADERS" \
   || fail "docs page has no Content-Security-Policy header"
 
-# The OpenAPI spec is served and reflects token-protected creation.
+# Enabling the docs does not gate creation.
+request "POST /api with docs enabled" 201 -X POST "https://api.localhost/api" \
+  -H 'Content-Type: application/json' -d '{"url":"https://example.com/dest2"}'
+
+# The OpenAPI spec is served without requiring credentials.
 request "GET /api/openapi.json" 200 "https://api.localhost/api/openapi.json"
 grep -q '"openapi"' "$BODY" || fail "spec is not an OpenAPI document"
-grep -q 'bearerAuth' "$BODY" || fail "spec does not document bearer authentication"
+if grep -q '"security"' "$BODY"; then
+  fail "spec declares a security requirement for the public deployment"
+fi
 
 # UI assets are served locally.
 out=$(fetch "https://api.localhost/api/docs/swagger-ui-bundle.js") \

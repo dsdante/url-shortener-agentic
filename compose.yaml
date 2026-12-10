@@ -1,12 +1,9 @@
 # Production deployment: Caddy on the public edge, Gunicorn backend on an
-# isolated internal network. Copy .env.example to .env and set DOMAIN, and
-# create .secrets/creation_token (see README.md "Deployment") before up.
+# isolated internal network. Copy .env.example to .env and set DOMAIN
+# (see README.md "Deployment") before up. The deployment is public: link
+# creation needs no credentials and no secret setup.
 
 name: url-shortener
-
-secrets:
-  creation_token:
-    file: .secrets/creation_token
 
 networks:
   public: {}
@@ -51,16 +48,16 @@ services:
   backend:
     build: .
     environment:
-      # Strict opt-in flags; anything other than the exact value "true"
-      # keeps docs disabled and creation token-gated.
+      # Strict opt-in: anything other than the exact value "true" keeps
+      # the docs disabled.
       ENABLE_DOCS: ${ENABLE_DOCS:-false}
-      ALLOW_ANONYMOUS_CREATION: ${ALLOW_ANONYMOUS_CREATION:-false}
+      # Fixed for the reference deployment: creation is open to any visitor.
+      # Quoted so Compose passes the string "true", never a YAML boolean.
+      ALLOW_ANONYMOUS_CREATION: "true"
     volumes:
       # Persistent SQLite database; the image owns /data for the app user
       # so a fresh volume bootstraps successfully.
       - backend-data:/data
-    secrets:
-      - creation_token
     networks:
       - internal
     read_only: true

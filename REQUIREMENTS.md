@@ -26,3 +26,4 @@ to the administrator and integration developers.
 The service must be available to any visitor without signing in.
 
 - Generated URLs must not contain the `/api` segment.
+- Treat `/api/{code}` as part of the API; do not describe it as a legacy path.

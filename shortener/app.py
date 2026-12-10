@@ -15,8 +15,10 @@ from shortener.store import Store, StoreFull
 from shortener.validation import InvalidURL, validate_url
 
 _MAX_BODY_BYTES = 8 * 1024
-# token_urlsafe(9) produces exactly 12 URL-safe, case-sensitive characters.
-_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{12}$")
+# Lookups accept both code shapes: new 8-character ASCII alphanumeric codes
+# and the already issued 12-character URL-safe codes (token_urlsafe(9)),
+# both case-sensitive.
+_CODE_RE = re.compile(r"^([A-Za-z0-9]{8}|[A-Za-z0-9_-]{12})$")
 # A configured creation token must be 32-128 URL-safe ASCII characters.
 _CREATION_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _STATUS_MESSAGES = {

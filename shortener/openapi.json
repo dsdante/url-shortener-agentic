@@ -143,10 +143,10 @@
         "name": "code",
         "in": "path",
         "required": true,
-        "description": "12-character URL-safe, case-sensitive short code.",
+        "description": "A short code: either 8 ASCII alphanumeric characters (A-Z, a-z, 0-9) or 12 URL-safe characters. Case-sensitive.",
         "schema": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{12}$"
+          "pattern": "^([A-Za-z0-9]{8}|[A-Za-z0-9_-]{12})$"
         }
       }
     },

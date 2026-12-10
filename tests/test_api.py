@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -35,6 +36,60 @@ class ApiTestCase(unittest.TestCase):
         code: str = response.get_json()["code"]
         self.assertRegex(code, r"^[A-Za-z0-9_-]{12}$")
         return code
+
+    def _seed(self, code: str, url: str = VALID_URL) -> None:
+        # Insert a record straight into the store schema so lookup tests do
+        # not depend on the code generator's output shape.
+        conn = sqlite3.connect(self.path)
+        try:
+            conn.execute("INSERT INTO urls (code, url, hits) VALUES (?, ?, 0)", (code, url))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_new_style_eight_char_code_redirect_head_and_stats(self) -> None:
+        client = self._client()
+        self._seed("Ab1Cd2E3")
+        response = client.get("/Ab1Cd2E3")
+        self.assertEqual(response.status_code, 308)
+        self.assertEqual(response.headers["Location"], VALID_URL)
+        head = client.head("/Ab1Cd2E3")
+        self.assertEqual(head.status_code, 308)
+        self.assertEqual(head.headers["Location"], VALID_URL)
+        self.assertEqual(client.get("/Ab1Cd2E3/stats").get_json(), {"count": 1})
+
+    def test_old_style_twelve_char_code_with_punctuation(self) -> None:
+        client = self._client()
+        self._seed("AbC123_xYz-9")
+        response = client.get("/AbC123_xYz-9")
+        self.assertEqual(response.status_code, 308)
+        self.assertEqual(response.headers["Location"], VALID_URL)
+        self.assertEqual(client.get("/AbC123_xYz-9/stats").get_json(), {"count": 1})
+
+    def test_code_lookups_are_case_sensitive(self) -> None:
+        client = self._client()
+        self._seed("Ab1Cd2E3")
+        for code in ["ab1cd2e3", "AB1CD2E3"]:
+            with self.subTest(code=code):
+                self.assertEqual(client.get(f"/{code}").status_code, 404)
+                self.assertEqual(client.get(f"/{code}/stats").status_code, 404)
+
+    def test_malformed_code_shapes_are_404(self) -> None:
+        client = self._client()
+        for code in [
+            "Abc1_234",  # 8 characters, but punctuation is not alphanumeric
+            "Abc123+8",  # 8 characters, punctuation outside the URL-safe set
+            "Ab1Cd2E",  # 7 alphanumeric characters
+            "Ab1Cd2E34",  # 9 alphanumeric characters
+            "Abc123é4",  # 8 characters, non-ASCII
+            "AbC123_xYz-é",  # 12 characters, non-ASCII
+            "Ab1Cd2é3x",  # 9 characters mixing shapes and non-ASCII
+        ]:
+            with self.subTest(code=code):
+                self._seed(code)
+                self.assertEqual(client.get(f"/{code}").status_code, 404)
+                self.assertEqual(client.head(f"/{code}").status_code, 404)
+                self.assertEqual(client.get(f"/{code}/stats").status_code, 404)
 
     def test_create_and_redirect_success(self) -> None:
         client = self._client()

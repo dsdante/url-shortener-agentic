@@ -51,10 +51,11 @@ https://{$DOMAIN} {
 		import api-backend
 	}
 
-	# Public short links: a single-segment path of exactly 12 URL-safe
-	# characters reaches the backend unchanged, which serves
-	# the redirect at /{code}. Anything else is not a short link.
-	@shortlink path_regexp "^/[A-Za-z0-9_-]{12}$"
+	# Public short links: a single-segment path holding exactly 8 ASCII
+	# alphanumeric characters or exactly 12 URL-safe characters reaches the
+	# backend unchanged, which serves the redirect at /{code}. Anything
+	# else is not a short link.
+	@shortlink path_regexp "^/([A-Za-z0-9]{8}|[A-Za-z0-9_-]{12})$"
 	handle @shortlink {
 		import api-backend
 	}

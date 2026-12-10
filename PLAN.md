@@ -1,6 +1,5 @@
 # Tasks
 
-- `code-routing`: Accept the new code shape without breaking existing short links. Status: `in progress`. Attempts used: 0.
 - `code-creation`: Switch creation and its clients, documentation, and tests to eight ASCII alphanumerics. Status: `todo`. Attempts used: 0.
 
 # Decisions

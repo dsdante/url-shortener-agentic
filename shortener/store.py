@@ -40,9 +40,12 @@ class Store:
         self._conn = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_SECONDS)
         # Manual transaction control via BEGIN IMMEDIATE / COMMIT / ROLLBACK.
         self._conn.isolation_level = None
-        # WAL lets readers run alongside a writer, reducing lock contention.
+        # Stick with SQLite's default rollback journal. Switching journal_mode
+        # needs an exclusive lock that concurrent processes opening the same
+        # fresh database race for, and the conversion then fails instead of
+        # waiting out the busy timeout; BEGIN IMMEDIATE below already
+        # serializes writers across processes.
         try:
-            self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute(_SCHEMA)
         except BaseException:
             self._conn.close()

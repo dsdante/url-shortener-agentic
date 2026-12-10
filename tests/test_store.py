@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import multiprocessing
+import sqlite3
 import tempfile
 import unittest
+from multiprocessing.synchronize import Barrier
 from pathlib import Path
 from unittest import mock
 
@@ -42,6 +44,24 @@ def _create_worker(
     finally:
         instance.close()
     queue.put(created)
+
+
+def _fresh_start_worker(
+    path: str,
+    barrier: Barrier,
+    queue: multiprocessing.Queue[str],
+) -> None:
+    """Child process: open the same brand-new database at the same instant as
+    every other worker, create one row, and report success or the error."""
+    try:
+        barrier.wait(timeout=30)
+        instance = Store(Path(path))
+        instance.create("https://example.com/fresh")
+        instance.close()
+    except BaseException as exc:  # reported through the queue, not exitcode
+        queue.put(repr(exc))
+        return
+    queue.put("ok")
 
 
 class StoreTestCase(unittest.TestCase):
@@ -153,3 +173,29 @@ class StoreTestCase(unittest.TestCase):
         for code, url in created:
             self.assertEqual(reader.redirect(code), url)
             self.assertEqual(reader.stats(code), 1)
+
+    def test_concurrent_fresh_startup_succeeds(self) -> None:
+        # Regression: processes opening the same brand-new database at the
+        # same instant must all initialize without errors.
+        workers = 8
+        rounds = 10
+        queue: multiprocessing.Queue[str] = multiprocessing.Queue()
+        last_path = self.path
+        for round_no in range(rounds):
+            last_path = Path(self._tmp.name) / f"urls-{round_no}.db"
+            barrier = multiprocessing.Barrier(workers)
+            processes = [
+                multiprocessing.Process(
+                    target=_fresh_start_worker,
+                    args=(str(last_path), barrier, queue),
+                )
+                for _ in range(workers)
+            ]
+            self._run_processes(processes)
+            results = [queue.get(timeout=10) for _ in range(workers)]
+            self.assertEqual(results, ["ok"] * workers, f"round {round_no} failed")
+
+        # The last round's database holds every worker's committed row.
+        with sqlite3.connect(last_path) as conn:
+            (count,) = conn.execute("SELECT COUNT(*) FROM urls").fetchone()
+        self.assertEqual(count, workers)

@@ -1,7 +1,7 @@
 # Tasks
 
-- [todo] sqlite-flake — Diagnose and fix intermittent SQLite disk I/O errors during concurrent fresh database creation. Attempts used: 0.
 - [todo] deploy — Wire Docker Compose and Caddy, with public deployment hardening and proxy tests. Attempts used: 0.
+- [todo] deploy-test — Add a repeatable Docker Compose HTTPS integration check for the deployment. Attempts used: 0.
 - [todo] ci — Run the quality and deployment checks in GitHub Actions. Attempts used: 0.
 - [todo] docs — Document deployment and API use end-to-end. Attempts used: 0.
 

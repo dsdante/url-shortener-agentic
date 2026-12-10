@@ -1,6 +1,5 @@
 # Tasks
 
-- [todo] docs — Document deployment and API use end-to-end. Attempts used: 0.
 
 # Decisions
 

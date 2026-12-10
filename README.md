@@ -5,26 +5,38 @@ redirects to them, and reports usage counts. Codes are URL-safe,
 case-sensitive, and generated randomly. Destinations are validated
 syntactically but never fetched or resolved.
 
-## Endpoints
+The reference deployment (`compose.yaml`) puts Caddy on the public edge
+with automatic HTTPS and a Gunicorn backend on an internal Docker network.
+Only Caddy publishes ports to the host.
 
-### `POST /`
+## Public API
 
-Create a short link. Requires `Content-Type: application/json` and a body
-of exactly one member, `url`, holding a string.
+The service is served at `https://$DOMAIN` (your `DOMAIN` from `.env`).
+Caddy forwards `/api` and everything below it to the backend with the
+`/api` prefix stripped; every other path — including `/`, `/apix`, or
+anything else — gets a `404` at the edge. The backend itself serves its
+handlers *without* the prefix; the table maps each public path to its
+backend handler:
 
-```
-curl -s -X POST https://host/ -H 'Content-Type: application/json' \
-     -d '{"url": "https://example.com/some/page"}'
-```
+| Public path              | Backend handler       | Purpose                          |
+| ------------------------ | --------------------- | -------------------------------- |
+| `POST /api`              | `POST /`              | create a short link             |
+| `GET /api/{code}`        | `GET /{code}`         | redirect to the destination     |
+| `HEAD /api/{code}`       | `HEAD /{code}`        | redirect, does not increment    |
+| `GET /api/{code}/stats`  | `GET /{code}/stats`   | usage count                    |
+| `GET /api/docs` (opt-in) | `GET /docs`           | Swagger UI                     |
 
-Responds `201` with `{"code": "AbC123_xYz-9"}`.
+The rest of this section describes the endpoints by their public paths.
+The distinction only matters when running the app directly (see
+[Local development](#local-development)); behind the proxy, use the
+public paths exclusively.
 
-When the server is started with a creation token, `POST /` additionally
-requires an `Authorization: Bearer <token>` header; the scheme is
-case-insensitive and the token must match exactly. Absent, malformed, or
-mismatched credentials are rejected with `401` and a
-`WWW-Authenticate: Bearer` header, before the request body is read.
-Redirects, `HEAD`, and stats stay public.
+### `POST /api` — create a link
+
+Requires `Content-Type: application/json` and a body of exactly one
+member, `url`, holding a string. A configured creation token is required
+unless anonymous creation is explicitly enabled (see
+[Deployment](#deployment)).
 
 Accepted URLs must be absolute ASCII `http`/`https` URIs of at most 2048
 characters; percent-encoded non-ASCII (for example UTF-8 path segments) is
@@ -35,78 +47,75 @@ ports (including empty ones), single-label or local names (`localhost`,
 `.local`, `.internal`, …), and IP literals — IPv4 or bracketed IPv6 — that
 are not globally routable (multicast, loopback, private, link-local, or
 scoped addresses are refused) or that use ambiguous numeric forms such as
-`127.1` or `2130706433`. No DNS lookup or fetch is performed.
+`127.1` or `2130706433`.
 
-Other failures: `400` malformed JSON or wrong schema, `415` unsupported
-content type, `413` body larger than 8 KiB, `503` store at capacity.
+**No DNS lookup or fetch is performed.** Validation is purely syntactic:
+an accepted link may still point at malicious content, and nothing here
+guarantees the safety of a destination.
 
-### `GET /{code}` and `HEAD /{code}`
+Other outcomes:
+
+- `201` with `{"code": "AbC123_xYz-9"}` on success.
+- `400` malformed JSON, wrong schema, or an invalid URL.
+- `401` missing, malformed, or mismatched `Authorization: Bearer` header.
+  The scheme is case-insensitive and the token must match exactly; the
+  rejection happens before the request body is read, and the response
+  carries a `WWW-Authenticate: Bearer` header.
+- `413` body larger than 8 KiB.
+- `415` unsupported content type.
+- `503` the store is at capacity (10,000 codes by default). There is no
+  endpoint to delete or expire links, so this limit is effectively
+  permanent for a given deployment.
+
+### `GET /api/{code}` and `HEAD /api/{code}`
 
 Redirect to the original destination with `308 Permanent Redirect`; the
 destination is in the `Location` header. `HEAD` behaves identically but
-does not increment the usage count. Unknown or malformed codes give `404`.
+does **not** increment the usage count. Unknown or malformed codes give
+`404`.
 
-### `GET /{code}/stats`
+### `GET /api/{code}/stats`
 
-Responds `200` with `{"count": <number>}`: the number of successful
-redirect responses for the code. Reading stats does not increment the
-count. Unknown or malformed codes give `404`.
+Responds `200` with `{"count": <number>}`: the number of successful `GET`
+redirect responses for the code. `HEAD` redirects and reading stats do not
+increment the count. Unknown or malformed codes give `404`.
 
-## Errors
+### Errors
 
-All errors are JSON objects of the form `{"error": "..."}` with a generic
-message and no internal details. Responses for redirects, stats, and errors
-carry `Cache-Control: no-store`. Methods not allowed on a route get `405`
-with an `Allow` header.
+Backend errors are JSON objects of the form `{"error": "..."}` with a
+generic message and no internal details. Backend responses for redirects,
+stats, and errors carry `Cache-Control: no-store`. Methods not allowed on
+a route get `405` with an `Allow` header. Errors generated by Caddy (for
+example, when the backend is down) are not necessarily JSON.
 
-## API documentation
+### API documentation (opt-in)
 
-The app factory accepts `enable_docs: bool = False`. When enabled, a
-Swagger UI page is served at `/docs` (it redirects to `/docs/`), the OpenAPI
-document at `/openapi.json`, and the UI assets are served locally from the
-pinned `flask-swagger-ui` package — no CDN or other external URLs are
-involved. When behind the Caddy proxy that strips `/api`, the page is
-reachable at `/api/docs`. With `enable_docs` unset or `False`, all of those
-paths return `404`. The docs page carries a restrictive
-`Content-Security-Policy` (scripts restricted to same origin plus the
-hashed bootstrap, `frame-ancestors 'none'`). The spec reflects the server
-mode: when a creation token is configured, `POST /` is documented as
+With `ENABLE_DOCS=true` in `.env`, a Swagger UI page is served at
+`/api/docs` (it redirects to the slash form), the OpenAPI document at
+`/api/openapi.json`, and the UI assets are served locally from the pinned
+`flask-swagger-ui` package — no CDN or other external URLs are involved.
+Without the flag, all of those paths return `404`. The docs page carries a
+restrictive `Content-Security-Policy` (scripts restricted to same origin
+plus the hashed bootstrap, `frame-ancestors 'none'`). The spec reflects the
+server mode: when a creation token is configured, `POST` is documented as
 requiring bearer authentication; no token value appears in the document.
-
-## Running locally
-
-```
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements-dev.txt
-python -m unittest discover -v
-```
-
-The application factory is
-`shortener.app.create_app(db_path, capacity=..., creation_token=..., enable_docs=...)`
-and is intended to be served by a WSGI server such as the pinned Gunicorn.
-`creation_token` defaults to `None`, which leaves `POST /` open. A
-configured token must be 32–128 URL-safe ASCII characters (`[A-Za-z0-9_-]`);
-an invalid value raises `ValueError` at startup. The token is never
-included in error responses.
 
 ## Deployment
 
-`compose.yaml` runs the stack with Caddy on the public edge and the
-Gunicorn backend on an internal Docker network: only Caddy publishes
-ports 80 and 443, and the backend is reachable exclusively through the
-proxy. Caddy handles automatic HTTPS for `DOMAIN` (HTTP is redirected to
-HTTPS) and forwards `/api` and everything below it to the backend with
-the `/api` prefix stripped; every other path is a `404`. The backend
-runs as a non-root user on a read-only filesystem with all Linux
-capabilities dropped and no privilege escalation; its SQLite database
-lives on a persistent volume at `/data/urls.db` owned by the app user,
-so a fresh volume bootstraps successfully.
+### Before you start
+
+- A DNS `A`/`AAAA` record for your `DOMAIN` pointing at the host running
+  Docker, with TCP ports **80 and 443** reachable from the internet. Caddy
+  binds both inside the container and needs port 80 for HTTP→HTTPS
+  redirection and ACME certificate issuance.
+- Docker with the Compose plugin (v2 or newer).
+- Python 3 for generating the token, and `curl` for the API examples.
+- This repository checked out on the host.
 
 ### 1. Configuration
 
 Copy the example environment file and set your domain. `DOMAIN` is
-required and must resolve to the host running Docker, with ports 80 and
-443 reachable from the internet so Caddy can obtain its certificate.
+required:
 
 ```
 cp .env.example .env
@@ -115,11 +124,11 @@ cp .env.example .env
 
 ### 2. Creation token
 
-The backend requires a bearer token for `POST /` unless anonymous
+The backend requires a bearer token for creation unless anonymous
 creation is explicitly enabled. Generate a high-entropy token (32–128
-URL-safe characters), store it in a private directory on the host, and
-restrict its permissions. Compose bind-mounts it into the backend as a
-readable file at `/run/secrets/creation_token`:
+URL-safe characters `[A-Za-z0-9_-]`), store it in a private directory on
+the host, and restrict its permissions. Compose bind-mounts it into the
+backend as a readable file at `/run/secrets/creation_token`:
 
 ```
 install -m 700 -d .secrets
@@ -127,52 +136,164 @@ install -m 700 -d .secrets
 chmod 444 .secrets/creation_token
 ```
 
-Keep the directory at mode `0700` so only its owner can reach the file
-on the host. The file itself is readable by the unprivileged container
-user because Compose file-backed secrets preserve its host mode.
+Keep the directory at mode `0700` so only its owner can reach the file on
+the host. The file itself is readable by the unprivileged container user
+because Compose file-backed secrets preserve the host file mode.
 
-Keep `.secrets/` out of version control (it is git-ignored) and never
-pass the token as an environment variable or command-line argument; the
-production entry point (`shortener/wsgi.py`) reads it only from the
-secret file and fails with a generic message if it is missing or
-malformed.
+Keep `.secrets/` out of version control (it is git-ignored) and never pass
+the token as an environment variable or a command-line argument; the
+production entry point (`shortener/wsgi.py`) reads it only from the secret
+file and fails with a generic message if it is missing or malformed. The
+backend also refuses to start with a token outside the 32–128 URL-safe
+character format.
 
 ### 3. Optional flags
 
 Both flags are strict opt-ins in `.env`: only the exact value `true`
 enables them.
 
-- `ENABLE_DOCS=true` serves the Swagger UI at `/api/docs`.
+- `ENABLE_DOCS=true` serves the Swagger UI at `/api/docs` (see above).
 - `ALLOW_ANONYMOUS_CREATION=true` removes the bearer-token requirement
-  for `POST /`. In this mode the secret file is still mounted, so create
-  it empty to satisfy Compose:
-  `install -m 444 /dev/null .secrets/creation_token` (replaces any existing token).
+  for `POST /api`. **Abuse trade-off:** anyone who can reach the site can
+  then create links — they can exhaust the 10,000-code capacity and park
+  redirects to arbitrary syntactically valid destinations under your
+  domain. Enable it only if you accept that. In this mode the secret file
+  is still mounted, so use an empty file at `.secrets/creation_token` if
+  you are starting without a token. An existing token file can be left in
+  place; the backend ignores it in this mode.
 
-### 4. Start
+### 4. Start and verify
 
 ```
 docker compose up -d --build
 ```
 
-The API is then at `https://$DOMAIN/api` (for example
-`POST https://short.example.com/api` with an
-`Authorization: Bearer <token>` header), redirects at `https://$DOMAIN/api/{code}`,
-and stats at `https://$DOMAIN/api/{code}/stats`.
+Then check that both containers are up and the backend is healthy, and
+scan the logs for errors:
+
+```
+docker compose ps          # backend should report "healthy" (may take ~15 s)
+docker compose logs backend
+docker compose logs caddy  # shows ACME certificate issuance for DOMAIN
+```
+
+Only Caddy publishes ports (80, 443); the backend has none and lives on
+an internal network. Caddy serves automatic HTTPS for `DOMAIN`, redirects
+HTTP to HTTPS, and answers with `Strict-Transport-Security`,
+`X-Content-Type-Options`, and `Referrer-Policy` headers. The backend runs
+as a non-root user on a read-only filesystem with all Linux capabilities
+dropped.
+
+### 5. Using the API
+
+Create a link. To keep the token out of process arguments, shell history,
+and temporary files, pass the authorization header in a curl config on
+standard input:
+
+```
+printf 'header = "Authorization: Bearer %s"\n' "$(cat .secrets/creation_token)" |
+  curl -q -sS -K - -H 'Content-Type: application/json' \
+       -d '{"url": "https://example.com/some/page"}' \
+       https://short.example.com/api
+# => {"code": "AbC123_xYz-9"}
+```
+
+Send a `GET` and inspect the redirect without following it. Use your own
+returned code instead of the example code:
+
+```
+curl -sS -i https://short.example.com/api/AbC123_xYz-9
+# => HTTP/2 308 ... Location: https://example.com/some/page
+```
+
+Get the usage count:
+
+```
+curl -sS https://short.example.com/api/AbC123_xYz-9/stats
+# => {"count": 1}
+```
+
+### 6. Rotating the token
+
+Replace the read-only token file with a fresh file inside the private
+directory, then recreate the backend to mount the new file:
+
+```
+tmp=$(mktemp .secrets/creation_token.XXXXXX) &&
+  python3 -c "import secrets; print(secrets.token_urlsafe(36))" > "$tmp" &&
+  chmod 444 "$tmp" &&
+  mv -f "$tmp" .secrets/creation_token &&
+  docker compose up -d --force-recreate backend
+```
+
+Existing links and counts are unaffected; clients with the old token stop
+being able to create links.
+
+### 7. Stopping, volumes, and backup
+
+The stack keeps its state in three named volumes: `backend-data` (the
+SQLite database at `/data/urls.db`), `caddy-data`, and `caddy-config`
+(certificate and key material). Do **not** run `docker compose down -v`
+or remove the volumes unless you intend to destroy all links and
+certificates.
+
+```
+docker compose stop        # pause the stack, keep containers and volumes
+docker compose down        # remove containers and networks, keep volumes
+docker compose up -d       # start again; all data is retained
+```
+
+For a consistent backup of the database, stop the backend so no writes
+are in flight, then copy the file out of the volume and start it again:
+
+```
+docker compose stop backend
+docker compose cp backend:/data/urls.db ./urls-backup.db
+docker compose start backend
+```
+
+Protect the backup: it contains destination URLs, which may be sensitive.
+If the database must stay online, use SQLite's own backup mechanisms
+(`.backup` in the `sqlite3` shell or `VACUUM INTO`) for a consistent copy.
+
+## Local development
+
+```
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+scripts/check    # ruff format + lint, mypy, and the full test suite
+```
+
+`scripts/check` is the quality gate: it prints only failures plus a
+one-line summary and exits non-zero on any failure. When the tools are
+not available locally it re-runs itself inside the pinned Docker image.
+
+The application factory is
+`shortener.app.create_app(db_path, capacity=..., creation_token=..., enable_docs=...)`.
+Served directly (without the proxy), the handlers sit at their unprefixed
+paths: `POST /`, `GET /{code}`, `GET /{code}/stats`, and — with
+`enable_docs=True` — `/docs` and `/openapi.json`. `creation_token`
+defaults to `None`, which leaves creation open; a configured token must
+be 32–128 URL-safe ASCII characters and an invalid value raises
+`ValueError` at startup. The token is never included in error responses.
+For production serving, `shortener/wsgi.py` is the Gunicorn entry point
+(`shortener.wsgi:app`) and reads configuration from the environment and
+secret file only.
 
 ## Compose smoke test
 
-`scripts/check-compose` exercises the production `compose.yaml` end to end
-in a throwaway Compose project, so it never touches a running stack, your
-`.env`, or `.secrets/`. It boots the stack with Caddy publishing ephemeral
-loopback ports (`tests/compose.override.yaml`), serves the `.localhost`
-test domain from Caddy's internal CA, and verifies TLS with `curl --cacert`
-(no certificate verification is skipped). It then asserts the edge
-behaviour: HTTP redirects to HTTPS, unauthenticated `POST /api` is `401`,
-authenticated creation returns `201` without a redirect, `GET` redirects
-with `308` while `HEAD` does not increment the count, stats survive a
-backend restart, non-`/api` paths (including `/apix`) are `404`, the docs
-page is absent by default and appears with `ENABLE_DOCS=true`, and the
-backend publishes no ports and runs on a read-only filesystem.
+`scripts/check-compose` exercises the production `compose.yaml` end to
+end in a throwaway Compose project, so it never touches a running stack,
+your `.env`, or `.secrets/`. It boots the stack with Caddy publishing
+ephemeral loopback ports (`tests/compose.override.yaml`), serves the
+`.localhost` test domain from Caddy's internal CA, and verifies TLS with
+`curl --cacert` (no certificate verification is skipped). It then asserts
+the edge behaviour: HTTP redirects to HTTPS, unauthenticated `POST /api`
+is `401`, authenticated creation returns `201` without a redirect, `GET`
+redirects with `308` while `HEAD` does not increment the count, stats
+survive a backend restart, non-`/api` paths (including `/apix`) are `404`,
+the docs page is absent by default and appears with `ENABLE_DOCS=true`,
+and the backend publishes no ports and runs on a read-only filesystem.
 
 Requirements: Docker with the Compose plugin v2.24.4 or newer (for the
 `!override` merge tag), `curl`, and `timeout` from coreutils.

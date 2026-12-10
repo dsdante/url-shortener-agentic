@@ -24,3 +24,5 @@ to the administrator and integration developers.
 ## Visitor access
 
 The service must be available to any visitor without signing in.
+
+- Generated URLs must not contain the `/api` segment.
